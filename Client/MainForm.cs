@@ -234,8 +234,7 @@ namespace RadioRelay.Client
         {
             foreach (var row in _radioRows)
             {
-                ApplyRadioVolume(row);
-                UpdatePowerButton(row);
+                ApplyRadioPowerState(row);
             }
         }
 
@@ -1870,8 +1869,8 @@ namespace RadioRelay.Client
         private void OnTransmissionStarted(TransmissionEventArgs e)
         {
             if (InvokeRequired) { PostToUi(() => OnTransmissionStarted(e)); return; }
-            if (!e.IsLocalTransmit && e.Channel.Volume <= 0f) return;
-            if (e.Channel.Volume > 0f)
+            if (!e.IsLocalTransmit && !e.Channel.IsPoweredOn) return;
+            if (e.Channel.IsPoweredOn)
                 _overlay.ShowTransmission(e.Channel, e.IsLocalTransmit, e.RemoteCallsign, _callsignBox.Text, e.RemoteClientId, e.LifecycleSequence);
             if (e.IsLocalTransmit) _activityTracker.LocalStarted(e.Channel, e.LifecycleSequence);
             else _activityTracker.RemoteStarted(e.Channel, e.RemoteClientId, e.LifecycleSequence);
@@ -1891,7 +1890,7 @@ namespace RadioRelay.Client
         {
             var row = _radioRows.Find(r => ReferenceEquals(r.Channel, channel));
             if (row == null) return;
-            if (channel.Volume <= 0f)
+            if (!channel.IsPoweredOn)
             {
                 row.StatusBadge.Text = "OFF";
                 row.StatusBadge.ForeColor = Color.White;
@@ -1930,25 +1929,17 @@ namespace RadioRelay.Client
         /// Pushes a row's level through its power switch. The slider keeps the level
         /// even while the radio is off, so switching back on restores it.
         /// </summary>
+        /// <summary>
+        /// Pushes a row's level through its power switch. Turning the level to zero only
+        /// silences the radio; the power switch alone decides whether it is off.
+        /// </summary>
         private void ApplyRadioVolume(RadioRow row)
         {
-            var wasAudible = row.Channel.Volume > 0f;
             row.Channel.Volume = RadioPowerState.EffectiveVolume(
                 row.Channel.IsPoweredOn,
                 row.Vol.Value / 100f);
             row.VolumeValueLabel.Text = $"{row.Vol.Value}%";
-
-            if (row.Channel.Volume <= 0f)
-            {
-                CancelPttReleaseTimer(row.Channel);
-                _activityTracker.RemoteEnded(row.Channel, "");
-                _overlay.SuppressChannel(row.Channel);
-            }
-
             _audioEngine?.UpdateChannelVolume(row.Channel);
-            if (wasAudible != (row.Channel.Volume > 0f))
-                ResubscribeIfConnected();
-            UpdateRadioActivity(row.Channel);
         }
 
         private void SetRadioPower(RadioRow row, bool poweredOn)
@@ -1956,10 +1947,29 @@ namespace RadioRelay.Client
             if (row.Channel.IsPoweredOn == poweredOn) return;
 
             row.Channel.IsPoweredOn = poweredOn;
-            ApplyRadioVolume(row);
-            UpdatePowerButton(row);
+            ApplyRadioPowerState(row);
             LogSafe($"{row.Channel.DisplayName} switched {(poweredOn ? "on" : "off")}.");
             SaveCurrentSettings();
+        }
+
+        /// <summary>
+        /// Applies everything that follows a radio's power switch: audible level,
+        /// pending activity, presence membership, and the card's own indicators.
+        /// </summary>
+        private void ApplyRadioPowerState(RadioRow row)
+        {
+            ApplyRadioVolume(row);
+
+            if (!row.Channel.IsPoweredOn)
+            {
+                CancelPttReleaseTimer(row.Channel);
+                _activityTracker.RemoteEnded(row.Channel, "");
+                _overlay.SuppressChannel(row.Channel);
+            }
+
+            ResubscribeIfConnected();
+            UpdatePowerButton(row);
+            UpdateRadioActivity(row.Channel);
         }
 
         private static void UpdatePowerButton(RadioRow row)
@@ -2452,8 +2462,7 @@ namespace RadioRelay.Client
                     row.ApplyingPreset = false;
                 }
                 _overlay.SetUserCount(row.Channel, 0);
-                ApplyRadioVolume(row);
-                UpdatePowerButton(row);
+                ApplyRadioPowerState(row);
             }
         }
 
@@ -2469,7 +2478,7 @@ namespace RadioRelay.Client
 
         private void OnPttDown(RadioChannel channel)
         {
-            if (!RadioReceiveMute.CanStartTransmission(channel.Volume)) return;
+            if (!channel.IsPoweredOn) return;
             SetMicTestActive(false);
 
             CancelPttReleaseTimer(channel);
@@ -2524,7 +2533,7 @@ namespace RadioRelay.Client
 
         private void OnPttUp(RadioChannel channel)
         {
-            if (!RadioReceiveMute.CanStartTransmission(channel.Volume))
+            if (!channel.IsPoweredOn)
             {
                 CancelPttReleaseTimer(channel);
                 _audioEngine?.SetTransmitting(channel, false);
@@ -2780,7 +2789,8 @@ namespace RadioRelay.Client
 
         private PresenceSubscription[] BuildPresenceSubscriptions() =>
             _channels
-                .Where(c => c.Volume > 0f)
+                // Presence follows the power switch; a silent radio is still listening.
+                .Where(c => c.IsPoweredOn)
                 .Select(c => new PresenceSubscription
                 {
                     Frequency = c.Frequency,

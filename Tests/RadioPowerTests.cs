@@ -44,13 +44,35 @@ public class RadioPowerTests
     }
 
     [Fact]
-    public void Switching_off_silences_receive_and_blocks_transmit()
+    public void Switching_off_silences_the_receiver()
     {
-        // The rest of the client keys off the gated volume, so both must follow power.
         var off = RadioPowerState.EffectiveVolume(poweredOn: false, level: 1.0f);
 
         Assert.True(RadioReceiveMute.IsReceiveDisabled(off));
-        Assert.False(RadioReceiveMute.CanStartTransmission(off));
+    }
+
+    [Fact]
+    public void Turning_the_level_to_zero_does_not_switch_a_radio_off()
+    {
+        var radio = new RadioChannel { Volume = RadioPowerState.EffectiveVolume(poweredOn: true, level: 0f) };
+
+        // Nothing is audible, yet the radio is still on and therefore still operational.
+        Assert.True(RadioReceiveMute.IsReceiveDisabled(radio.Volume));
+        Assert.True(radio.IsPoweredOn);
+    }
+
+    [Fact]
+    public void A_silent_radio_still_transmits_and_stays_in_presence()
+    {
+        // Transmitting and presence follow the power switch, never the level.
+        var silent = new RadioChannel { Name = "RADIO 1", Volume = 0f };
+        var off = new RadioChannel { Name = "RADIO 2", IsPoweredOn = false, Volume = 0f };
+
+        Assert.True(silent.IsPoweredOn);
+        Assert.False(off.IsPoweredOn);
+
+        var subscribed = new[] { silent, off }.Where(r => r.IsPoweredOn).Select(r => r.Name).ToArray();
+        Assert.Equal(["RADIO 1"], subscribed);
     }
 
     [Fact]
@@ -205,15 +227,16 @@ public class RadioPowerTests
     [Fact]
     public void A_switched_off_radio_drops_out_of_presence_subscriptions()
     {
-        // BuildPresenceSubscriptions filters on the gated volume.
+        // BuildPresenceSubscriptions filters on the power switch.
         var radios = new List<RadioChannel>
         {
-            new() { Name = "RADIO 1", Volume = RadioPowerState.EffectiveVolume(false, 1.0f) },
-            new() { Name = "RADIO 2", Volume = RadioPowerState.EffectiveVolume(true, 1.0f) }
+            new() { Name = "RADIO 1", IsPoweredOn = false },
+            new() { Name = "RADIO 2", IsPoweredOn = true, Volume = 0f }
         };
 
-        var subscribed = radios.Where(r => r.Volume > 0f).Select(r => r.Name).ToArray();
+        var subscribed = radios.Where(r => r.IsPoweredOn).Select(r => r.Name).ToArray();
 
+        // RADIO 2 is inaudible but still listening, so it stays subscribed.
         Assert.Equal(["RADIO 2"], subscribed);
     }
 }

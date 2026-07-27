@@ -738,7 +738,8 @@ namespace RadioRelay.Client.AudioEngineNs
         private void SetTransmittingLocked(RadioChannel channel, bool active)
         {
             if (!_txState.TryGetValue(channel, out var state)) return;
-            if (active && !RadioReceiveMute.CanStartTransmission(channel.Volume)) return;
+            // Only a switched-off radio refuses to key; a silent one still transmits.
+            if (active && !channel.IsPoweredOn) return;
             if (active == state.IsActive) return;
 
             if (active)

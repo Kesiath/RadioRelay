@@ -130,10 +130,14 @@ Each radio card carries a **PWR** button that switches that radio on or off. A s
 radio is silent, stops being counted in channel presence, and cannot transmit, so its PTT
 does nothing while it is off.
 
-Power is tracked separately from volume. Switching off keeps the level on the volume
-slider, and switching back on restores it, so power is not a way of losing a carefully set
-level. This separation also means a volume control moved all the way down never leaves a
-radio unable to come back: the radio is still on, so moving the control back up is enough.
+The power switch is the only thing that switches a radio off. Turning the volume down to
+zero simply makes a radio inaudible: it stays on, stays counted in presence, and can still
+transmit. That also means a volume control moved all the way down never leaves a radio
+unable to come back — moving it up again is enough.
+
+Power is tracked separately from volume, so switching off keeps the level on the volume
+slider and switching back on restores it. Power is not a way of losing a carefully set
+level.
 
 Power can also be bound to a key, as a toggle or as separate on and off actions — see
 [Keybindings](#keybindings). Power state is saved with local settings and is not part of an
@@ -222,7 +226,7 @@ The client includes controls for:
 - TX click volume
 - RX click volume
 - Talk-over/interference warning volume
-- Per-radio receive volume
+- Per-radio receive volume, where zero means inaudible rather than switched off
 
 The audio engine applies radio-style filtering and compression to simulate different bands and channel types.
 
