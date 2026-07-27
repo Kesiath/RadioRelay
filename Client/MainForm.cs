@@ -2248,6 +2248,7 @@ namespace RadioRelay.Client
             {
                 Type = saved.Type.Value,
                 KeyCode = saved.KeyCode,
+                Modifiers = saved.Modifiers,
                 DeviceGuid = saved.DeviceGuid,
                 ButtonIndex = saved.ButtonIndex,
                 DisplayName = saved.DisplayName
@@ -2263,6 +2264,7 @@ namespace RadioRelay.Client
             {
                 Type = saved.Type.Value,
                 KeyCode = saved.KeyCode,
+                Modifiers = saved.Modifiers,
                 DeviceGuid = saved.DeviceGuid,
                 ButtonIndex = saved.ButtonIndex,
                 DisplayName = saved.DisplayName
@@ -2459,6 +2461,7 @@ namespace RadioRelay.Client
         {
             Type = binding?.Type,
             KeyCode = binding?.KeyCode ?? 0,
+            Modifiers = binding?.Modifiers ?? PttModifiers.None,
             DeviceGuid = binding?.DeviceGuid ?? Guid.Empty,
             ButtonIndex = binding?.ButtonIndex ?? 0,
             DisplayName = binding?.DisplayName ?? ""

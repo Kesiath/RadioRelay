@@ -11,6 +11,7 @@ The project is written in C# on .NET 8. The client is a Windows Forms applicatio
 - Frequency-based voice routing
 - Independent PTT A / PTT B bindings per radio
 - Keyboard, mouse, joystick, HOTAS, and gamepad PTT support
+- Ctrl, Alt, and Shift combinations on any keyboard binding
 - Per-radio power switch, on the radio card and bindable to a key
 - One keybindings window covering PTT, power, every radio channel, volume, and ICP panel button
 - Analog axis control of per-radio receive volume from a HOTAS slider, throttle, or rotary
@@ -153,7 +154,9 @@ Each radio supports two independent PTT slots:
 - PTT A
 - PTT B
 
-Either binding can key the radio. This allows setups such as a HOTAS button plus a keyboard fallback. Holding both at once still counts as one active transmission; releasing one while the other is still held does not end the transmission. PTT bindings can use supported keyboard, mouse, joystick, HOTAS, or gamepad input.
+Either binding can key the radio. This allows setups such as a HOTAS button plus a keyboard fallback. Holding both at once still counts as one active transmission; releasing one while the other is still held does not end the transmission. PTT bindings can use supported keyboard, mouse, joystick, HOTAS, or gamepad input, and keyboard bindings can include Ctrl, Alt, and Shift — see [Key combinations](#key-combinations).
+
+Both slots can also be bound from the [Keybindings](#keybindings) window, which shows the same two bindings as the radio cards.
 
 ### Keybindings
 
@@ -173,6 +176,27 @@ listening clears that binding instead. Slots sharing one input with another acti
 highlighted so accidental double bindings are visible. Channel and volume hotkeys stay
 active while controls are locked, matching the ICP panel. These bindings are stored with
 local settings and are not part of an operational profile export.
+
+#### Key combinations
+
+Any keyboard binding can be qualified with **Ctrl**, **Alt**, and **Shift** in any
+combination. Hold the modifiers while binding and press the key: the slot records, for
+example, `Ctrl+1` or `Ctrl+Alt+Shift+F5`. This is what makes a single key row usable more
+than once, so `1` through `9` can select one radio's channels while `Ctrl+1` through
+`Ctrl+9` select another's.
+
+Matching is exact. `Ctrl+1` fires only while Ctrl alone is held, and a binding with no
+modifiers fires only while none are held — otherwise `1` and `Ctrl+1` could not tell
+themselves apart. Note this also means a plain binding no longer fires while an unrelated
+modifier happens to be down.
+
+Releasing is never gated: a PTT combination ends its transmission on the key release even
+if the modifier was let go first, so a radio cannot be left keyed.
+
+A modifier on its own is still bindable, which keeps PTT on a bare Ctrl or Shift working.
+Since a held modifier may be on its way to a combination, such a binding is recorded when
+the modifier is released rather than when it is pressed. Mouse and joystick bindings ignore
+modifier state entirely, so a HOTAS PTT keeps working whatever the keyboard is doing.
 
 #### Volume axes
 

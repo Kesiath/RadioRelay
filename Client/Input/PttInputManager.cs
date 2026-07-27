@@ -34,11 +34,15 @@ namespace RadioRelay.Client.Input
         /// <summary>Axis travel required to bind, so jitter cannot claim a slot.</summary>
         private const float AxisCaptureTravel = 0.25f;
 
+        /// <summary>Reads currently held modifiers; replaced in tests.</summary>
+        internal Func<PttModifiers> ModifierProbe { get; set; } = () => KeyboardModifiers.Current;
+
         private RadioChannel? _capturingChannel;
         private PttSlot _capturingSlot;
         private Action<PttBinding?>? _captureCallback;
         private bool _capturingIcpToggle;
         private string? _capturingActionId;
+        private PttModifiers _captureModifiers;
         private string? _capturingAxisActionId;
         private Action<AxisBinding?>? _axisCaptureCallback;
         private PttBinding? _icpToggleBinding;
@@ -119,6 +123,9 @@ namespace RadioRelay.Client.Input
             {
                 ReleaseAllPttStatesLocked();
                 _capturingIcpToggle = false;
+                _capturingActionId = null;
+                _capturingAxisActionId = null;
+                _captureModifiers = PttModifiers.None;
                 _capturingChannel = channel;
                 _capturingSlot = slot;
                 _captureCallback = onCaptured;
@@ -146,6 +153,8 @@ namespace RadioRelay.Client.Input
                 ReleaseAllPttStatesLocked();
                 _capturingChannel = null;
                 _capturingActionId = null;
+                _capturingAxisActionId = null;
+                _captureModifiers = PttModifiers.None;
                 _capturingIcpToggle = true;
                 _captureCallback = onCaptured;
             }
@@ -182,6 +191,8 @@ namespace RadioRelay.Client.Input
                 ReleaseAllPttStatesLocked();
                 _capturingChannel = null;
                 _capturingIcpToggle = false;
+                _capturingAxisActionId = null;
+                _captureModifiers = PttModifiers.None;
                 _capturingActionId = actionId;
                 _captureCallback = onCaptured;
             }
@@ -224,6 +235,7 @@ namespace RadioRelay.Client.Input
                 _capturingIcpToggle = false;
                 _capturingActionId = null;
                 _captureCallback = null;
+                _captureModifiers = PttModifiers.None;
                 _axisCaptureOrigins.Clear();
                 _capturingAxisActionId = actionId;
                 _axisCaptureCallback = onCaptured;
@@ -238,6 +250,7 @@ namespace RadioRelay.Client.Input
                 _capturingIcpToggle = false;
                 _capturingActionId = null;
                 _captureCallback = null;
+                _captureModifiers = PttModifiers.None;
                 _capturingAxisActionId = null;
                 _axisCaptureCallback = null;
                 _axisCaptureOrigins.Clear();
@@ -323,13 +336,18 @@ namespace RadioRelay.Client.Input
             }
         }
 
-        private static PttBinding CreateBinding(PttBindingType type, Guid deviceGuid, int code) => type switch
+        private static PttBinding CreateBinding(
+            PttBindingType type,
+            Guid deviceGuid,
+            int code,
+            PttModifiers modifiers) => type switch
         {
             PttBindingType.Keyboard => new PttBinding
             {
                 Type = PttBindingType.Keyboard,
                 KeyCode = code,
-                DisplayName = $"Keyboard: {(Keys)code}"
+                Modifiers = modifiers,
+                DisplayName = $"Keyboard: {KeyboardModifiers.DescribeCombination(modifiers, code)}"
             },
             PttBindingType.MouseButton => new PttBinding
             {
@@ -345,6 +363,63 @@ namespace RadioRelay.Client.Input
                 DisplayName = $"Joystick button {code + 1}"
             }
         };
+
+        /// <summary>
+        /// Decides what a raw input means while a button capture is listening.
+        /// Returns false to keep waiting, which is how a modifier held on its way to a
+        /// combination avoids claiming the slot by itself.
+        /// </summary>
+        private bool TryResolveCapture(
+            PttBindingType type,
+            Guid deviceGuid,
+            int code,
+            bool pressed,
+            out PttBinding? binding,
+            out bool clear)
+        {
+            binding = null;
+            clear = false;
+
+            if (type != PttBindingType.Keyboard)
+            {
+                if (!pressed) return false; // Bind on press, not release.
+                binding = CreateBinding(type, deviceGuid, code, PttModifiers.None);
+                return true;
+            }
+
+            var modifier = KeyboardModifiers.ForKey(code);
+            if (modifier != PttModifiers.None)
+            {
+                if (pressed)
+                {
+                    // Wait: the operator may be reaching for a combination.
+                    _captureModifiers |= modifier;
+                    return false;
+                }
+
+                // Released as the only modifier held, so the modifier is the binding.
+                if (_captureModifiers == modifier)
+                {
+                    binding = CreateBinding(type, deviceGuid, code, PttModifiers.None);
+                    return true;
+                }
+
+                _captureModifiers &= ~modifier;
+                return false;
+            }
+
+            if (!pressed) return false;
+
+            // Escape clears the binding instead of assigning it.
+            if (code == (int)Keys.Escape)
+            {
+                clear = true;
+                return true;
+            }
+
+            binding = CreateBinding(type, deviceGuid, code, ModifierProbe());
+            return true;
+        }
 
         private void OnRawInput(PttBindingType type, Guid deviceGuid, int code, bool pressed)
         {
@@ -371,22 +446,22 @@ namespace RadioRelay.Client.Input
 
             if (_capturingActionId != null)
             {
-                if (!pressed) return; // Bind on press, not release.
+                if (!TryResolveCapture(type, deviceGuid, code, pressed, out var actionBinding, out var clearAction))
+                    return;
 
                 var callback = _captureCallback;
                 var actionId = _capturingActionId;
                 _capturingActionId = null;
                 _captureCallback = null;
+                _captureModifiers = PttModifiers.None;
 
-                // Escape clears the binding instead of assigning it.
-                if (type == PttBindingType.Keyboard && code == (int)Keys.Escape)
+                if (clearAction)
                 {
                     SetActionBindingLocked(actionId, null);
                     SafeInvoke(callback, null);
                     return;
                 }
 
-                var actionBinding = CreateBinding(type, deviceGuid, code);
                 SetActionBindingLocked(actionId, actionBinding);
                 // The bound input is still held, so key repeat must not fire the action now.
                 _actionDown[actionId] = true;
@@ -396,29 +471,30 @@ namespace RadioRelay.Client.Input
 
             if (_capturingIcpToggle)
             {
-                if (!pressed) return;
+                if (!TryResolveCapture(type, deviceGuid, code, pressed, out var icpBinding, out var clearIcp))
+                    return;
 
                 var callback = _captureCallback;
                 _capturingIcpToggle = false;
                 _captureCallback = null;
+                _captureModifiers = PttModifiers.None;
 
-                if (type == PttBindingType.Keyboard && code == (int)Keys.Escape)
+                if (clearIcp)
                 {
                     SetIcpToggleBinding(null);
                     SafeInvoke(callback, null);
                     return;
                 }
 
-                var binding = CreateBinding(type, deviceGuid, code);
-                SetIcpToggleBinding(binding);
-                SafeInvoke(callback, binding);
+                SetIcpToggleBinding(icpBinding);
+                SafeInvoke(callback, icpBinding);
                 return;
             }
 
             if (_capturingChannel != null)
             {
-                if (!pressed)
-                    return; // Bind on press, not release.
+                if (!TryResolveCapture(type, deviceGuid, code, pressed, out var binding, out var clearChannel))
+                    return;
 
                 var callback = _captureCallback;
                 var channel = _capturingChannel;
@@ -426,16 +502,14 @@ namespace RadioRelay.Client.Input
 
                 _capturingChannel = null;
                 _captureCallback = null;
+                _captureModifiers = PttModifiers.None;
 
-                // Escape clears the binding instead of assigning it.
-                if (type == PttBindingType.Keyboard && code == (int)Keys.Escape)
+                if (clearChannel)
                 {
                     SetBinding(channel, slot, null);
                     SafeInvoke(callback, null);
                     return;
                 }
-
-                var binding = CreateBinding(type, deviceGuid, code);
 
                 SetBinding(channel, slot, binding);
                 SafeInvoke(callback, binding);
@@ -449,13 +523,19 @@ namespace RadioRelay.Client.Input
                 if (pressed && !wasDown) SafeInvoke(EscapePressed);
             }
 
+            // Only keyboard bindings are modifier-qualified, so this costs nothing elsewhere.
+            var heldModifiers = type == PttBindingType.Keyboard ? ModifierProbe() : PttModifiers.None;
+
             if (_icpToggleBinding != null &&
                 type == _icpToggleBinding.Type &&
                 BindingMatches(type, deviceGuid, code, _icpToggleBinding))
             {
-                bool wasDown = _icpToggleDown;
-                _icpToggleDown = pressed;
-                if (pressed && !wasDown) SafeInvoke(IcpTogglePressed);
+                if (!pressed) _icpToggleDown = false;
+                else if (_icpToggleBinding.AcceptsModifiers(heldModifiers))
+                {
+                    if (!_icpToggleDown) SafeInvoke(IcpTogglePressed);
+                    _icpToggleDown = true;
+                }
             }
 
             // Fire momentary hotkey actions once per press, not per key repeat.
@@ -463,9 +543,17 @@ namespace RadioRelay.Client.Input
             {
                 if (type != kvp.Value.Type || !BindingMatches(type, deviceGuid, code, kvp.Value)) continue;
 
+                // A release always clears, so a combination cannot get stuck down.
+                if (!pressed)
+                {
+                    _actionDown[kvp.Key] = false;
+                    continue;
+                }
+                if (!kvp.Value.AcceptsModifiers(heldModifiers)) continue;
+
                 _actionDown.TryGetValue(kvp.Key, out var wasDown);
-                _actionDown[kvp.Key] = pressed;
-                if (pressed && !wasDown) SafeInvoke(ActionTriggered, kvp.Key);
+                _actionDown[kvp.Key] = true;
+                if (!wasDown) SafeInvoke(ActionTriggered, kvp.Key);
             }
 
             // Apply one physical input to every matching radio binding.
@@ -483,6 +571,10 @@ namespace RadioRelay.Client.Input
 
                     bool matches = type == binding.Type && BindingMatches(type, deviceGuid, code, binding);
                     if (!matches) continue;
+
+                    // Keying requires the modifiers, but releasing never does: taking or
+                    // letting go of a modifier mid-transmission must not strand the radio.
+                    if (pressed && !binding.AcceptsModifiers(heldModifiers)) continue;
 
                     anyMatchedThisChannel = true;
                     downFlags[i] = pressed;

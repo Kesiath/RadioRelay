@@ -25,9 +25,9 @@ namespace RadioRelay.Client.UI
         private const int Gap = 8;
 
         private const string IdleHint =
-            "Click a slot, then press any key, mouse button, or joystick button. Esc clears the slot.";
+            "Click a slot, then press any key, mouse button, or joystick button. Hold Ctrl, Alt, or Shift for a combination. Esc clears the slot.";
         private const string CaptureHint =
-            "Listening... press the input to bind, or Esc to clear this slot.";
+            "Listening... press the input to bind, optionally with Ctrl/Alt/Shift held, or Esc to clear this slot.";
         private const string AxisCaptureHint =
             "Move an axis toward the position you want as maximum volume, or Esc to clear this slot.";
 

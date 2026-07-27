@@ -16,6 +16,8 @@ namespace RadioRelay.Client
     {
         public PttBindingType? Type { get; set; }
         public int KeyCode { get; set; }
+        // Profiles written before combination support have no modifiers, meaning none.
+        public PttModifiers Modifiers { get; set; } = PttModifiers.None;
         public Guid DeviceGuid { get; set; }
         public int ButtonIndex { get; set; }
         public string DisplayName { get; set; } = "";

@@ -28,6 +28,23 @@ namespace RadioRelay.Client.Input
         // Keyboard binding.
         public int KeyCode { get; set; } = 0x14; // VK_CAPITAL.
 
+        /// <summary>
+        /// Modifiers that must be held for a keyboard binding to fire. Ignored when the
+        /// bound key is itself a modifier, since such a binding is the modifier.
+        /// </summary>
+        public PttModifiers Modifiers { get; set; } = PttModifiers.None;
+
+        /// <summary>
+        /// True when held modifiers decide whether this binding fires. Only keyboard
+        /// bindings on a non-modifier key qualify, so mouse and joystick bindings keep
+        /// working no matter what is held.
+        /// </summary>
+        public bool MatchesOnModifiers =>
+            Type == PttBindingType.Keyboard && !KeyboardModifiers.IsModifierKey(KeyCode);
+
+        /// <summary>Whether the modifiers held right now satisfy this binding.</summary>
+        public bool AcceptsModifiers(PttModifiers held) => !MatchesOnModifiers || held == Modifiers;
+
         // Joystick or gamepad binding.
         public Guid DeviceGuid { get; set; } = Guid.Empty;
         public int ButtonIndex { get; set; }
@@ -40,7 +57,7 @@ namespace RadioRelay.Client.Input
         /// </summary>
         public string ShortName => Type switch
         {
-            PttBindingType.Keyboard => $"Key {(Keys)KeyCode}",
+            PttBindingType.Keyboard => $"Key {KeyboardModifiers.DescribeCombination(Modifiers, KeyCode)}",
             PttBindingType.MouseButton => $"Mouse {ButtonIndex + 3}",
             PttBindingType.JoystickButton => $"Joy {ButtonIndex + 1}",
             _ => DisplayName
@@ -52,7 +69,8 @@ namespace RadioRelay.Client.Input
         /// </summary>
         public string InputKey => Type switch
         {
-            PttBindingType.Keyboard => $"keyboard:{KeyCode}",
+            // Modifiers are part of the identity: Ctrl+A is a different input than A.
+            PttBindingType.Keyboard => $"keyboard:{(int)Modifiers}:{KeyCode}",
             PttBindingType.MouseButton => $"mouse:{ButtonIndex}",
             _ => $"joystick:{DeviceGuid:N}:{ButtonIndex}"
         };
