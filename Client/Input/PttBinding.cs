@@ -1,4 +1,5 @@
 using System;
+using System.Windows.Forms;
 
 namespace RadioRelay.Client.Input
 {
@@ -32,6 +33,29 @@ namespace RadioRelay.Client.Input
         public int ButtonIndex { get; set; }
 
         public string DisplayName { get; set; } = "Keyboard: Caps Lock";
+
+        /// <summary>
+        /// Names the binding compactly enough for a narrow button, keeping the
+        /// input type visible so similar codes stay distinguishable.
+        /// </summary>
+        public string ShortName => Type switch
+        {
+            PttBindingType.Keyboard => $"Key {(Keys)KeyCode}",
+            PttBindingType.MouseButton => $"Mouse {ButtonIndex + 3}",
+            PttBindingType.JoystickButton => $"Joy {ButtonIndex + 1}",
+            _ => DisplayName
+        };
+
+        /// <summary>
+        /// Identifies the physical input so bindings sharing one control can be
+        /// detected regardless of which action they drive.
+        /// </summary>
+        public string InputKey => Type switch
+        {
+            PttBindingType.Keyboard => $"keyboard:{KeyCode}",
+            PttBindingType.MouseButton => $"mouse:{ButtonIndex}",
+            _ => $"joystick:{DeviceGuid:N}:{ButtonIndex}"
+        };
 
         public override string ToString() => DisplayName;
     }

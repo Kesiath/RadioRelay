@@ -299,6 +299,32 @@ namespace RadioRelay.Client.UI
             if (!_editMode) Hide();
         }
 
+        /// <summary>
+        /// Presses a radio selector button, revealing the panel first so the
+        /// pending selection stays visible to the operator.
+        /// </summary>
+        public void PressRadio(int radioIndex)
+        {
+            if (radioIndex < 0 || radioIndex >= _channels.Count) return;
+            if (!Visible) ShowOverlay();
+            SelectRadio(_channels[radioIndex]);
+        }
+
+        /// <summary>
+        /// Presses a keypad button, revealing the panel first so the pending
+        /// selection stays visible to the operator.
+        /// </summary>
+        public void PressChannel(int channel)
+        {
+            if (channel < 1 || channel > RadioChannel.PresetCount) return;
+            if (!Visible) ShowOverlay();
+            SelectChannel(channel);
+        }
+
+        public void PressEnter() => Confirm();
+
+        public void PressExit() => HideAndReset();
+
         public void SetEditMode(bool enabled)
         {
             if (_editMode == enabled) return;

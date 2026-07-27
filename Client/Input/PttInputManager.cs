@@ -25,12 +25,22 @@ namespace RadioRelay.Client.Input
 
         private readonly Dictionary<RadioChannel, PttBinding?[]> _bindings = new();
         private readonly Dictionary<RadioChannel, bool[]> _slotDown = new();
+        private readonly Dictionary<string, PttBinding> _actionBindings = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, bool> _actionDown = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, AxisBinding> _axisBindings = new(StringComparer.Ordinal);
+        private readonly Dictionary<(Guid, JoystickAxis), float> _axisCaptureOrigins = new();
         private readonly object _stateLock = new();
+
+        /// <summary>Axis travel required to bind, so jitter cannot claim a slot.</summary>
+        private const float AxisCaptureTravel = 0.25f;
 
         private RadioChannel? _capturingChannel;
         private PttSlot _capturingSlot;
         private Action<PttBinding?>? _captureCallback;
         private bool _capturingIcpToggle;
+        private string? _capturingActionId;
+        private string? _capturingAxisActionId;
+        private Action<AxisBinding?>? _axisCaptureCallback;
         private PttBinding? _icpToggleBinding;
         private bool _icpToggleDown;
         private bool _escapeDown;
@@ -39,6 +49,17 @@ namespace RadioRelay.Client.Input
         public event Action<RadioChannel>? PttUp;
         public event Action? IcpTogglePressed;
         public event Action? EscapePressed;
+
+        /// <summary>
+        /// Raised with a <see cref="HotkeyActionCatalog"/> action id on the press edge
+        /// of its bound input.
+        /// </summary>
+        public event Action<string>? ActionTriggered;
+
+        /// <summary>
+        /// Raised with an action id and its 0-to-1 value whenever a bound analog axis moves.
+        /// </summary>
+        public event Action<string, float>? AxisActionChanged;
 
         public void Start()
         {
@@ -52,6 +73,7 @@ namespace RadioRelay.Client.Input
             _mouse.ButtonUp += button => OnRawInput(PttBindingType.MouseButton, Guid.Empty, button, false);
             _joystick.ButtonChanged += (_, e) =>
                 OnRawInput(PttBindingType.JoystickButton, e.DeviceGuid, e.ButtonIndex, e.Pressed);
+            _joystick.AxisChanged += (_, e) => OnRawAxis(e.DeviceGuid, e.Axis, e.Position);
         }
 
         public IEnumerable<(Guid Guid, string Name)> GetJoystickDevices() => _joystick.GetDeviceNames();
@@ -123,8 +145,88 @@ namespace RadioRelay.Client.Input
             {
                 ReleaseAllPttStatesLocked();
                 _capturingChannel = null;
+                _capturingActionId = null;
                 _capturingIcpToggle = true;
                 _captureCallback = onCaptured;
+            }
+        }
+
+        public PttBinding? GetActionBinding(string actionId)
+        {
+            lock (_stateLock)
+                return _actionBindings.TryGetValue(actionId, out var binding) ? binding : null;
+        }
+
+        public void SetActionBinding(string actionId, PttBinding? binding)
+        {
+            lock (_stateLock)
+                SetActionBindingLocked(actionId, binding);
+        }
+
+        /// <summary>
+        /// Snapshots the bound actions so settings can persist them.
+        /// </summary>
+        public IReadOnlyDictionary<string, PttBinding> GetActionBindings()
+        {
+            lock (_stateLock)
+                return new Dictionary<string, PttBinding>(_actionBindings, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// Captures the next input for one hotkey action.
+        /// </summary>
+        public void StartActionCapture(string actionId, Action<PttBinding?> onCaptured)
+        {
+            lock (_stateLock)
+            {
+                ReleaseAllPttStatesLocked();
+                _capturingChannel = null;
+                _capturingIcpToggle = false;
+                _capturingActionId = actionId;
+                _captureCallback = onCaptured;
+            }
+        }
+
+        public AxisBinding? GetAxisBinding(string actionId)
+        {
+            lock (_stateLock)
+                return _axisBindings.TryGetValue(actionId, out var binding) ? binding : null;
+        }
+
+        public void SetAxisBinding(string actionId, AxisBinding? binding)
+        {
+            lock (_stateLock)
+            {
+                if (binding == null) _axisBindings.Remove(actionId);
+                else _axisBindings[actionId] = binding;
+            }
+        }
+
+        /// <summary>
+        /// Snapshots the bound axes so settings can persist them.
+        /// </summary>
+        public IReadOnlyDictionary<string, AxisBinding> GetAxisBindings()
+        {
+            lock (_stateLock)
+                return new Dictionary<string, AxisBinding>(_axisBindings, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// Binds the next axis moved far enough to be deliberate. The direction of that
+        /// movement decides which end of the travel reads as maximum.
+        /// </summary>
+        public void StartAxisCapture(string actionId, Action<AxisBinding?> onCaptured)
+        {
+            lock (_stateLock)
+            {
+                ReleaseAllPttStatesLocked();
+                _capturingChannel = null;
+                _capturingIcpToggle = false;
+                _capturingActionId = null;
+                _captureCallback = null;
+                _axisCaptureOrigins.Clear();
+                _capturingAxisActionId = actionId;
+                _axisCaptureCallback = onCaptured;
             }
         }
 
@@ -134,7 +236,69 @@ namespace RadioRelay.Client.Input
             {
                 _capturingChannel = null;
                 _capturingIcpToggle = false;
+                _capturingActionId = null;
                 _captureCallback = null;
+                _capturingAxisActionId = null;
+                _axisCaptureCallback = null;
+                _axisCaptureOrigins.Clear();
+            }
+        }
+
+        private void SetActionBindingLocked(string actionId, PttBinding? binding)
+        {
+            if (binding == null) _actionBindings.Remove(actionId);
+            else _actionBindings[actionId] = binding;
+            _actionDown[actionId] = false;
+        }
+
+        internal void HandleRawAxisForTest(Guid deviceGuid, JoystickAxis axis, float position) =>
+            OnRawAxis(deviceGuid, axis, position);
+
+        private void OnRawAxis(Guid deviceGuid, JoystickAxis axis, float position)
+        {
+            lock (_stateLock)
+                OnRawAxisLocked(deviceGuid, axis, position);
+        }
+
+        private void OnRawAxisLocked(Guid deviceGuid, JoystickAxis axis, float position)
+        {
+            if (_capturingAxisActionId != null)
+            {
+                var key = (deviceGuid, axis);
+                if (!_axisCaptureOrigins.TryGetValue(key, out var origin))
+                {
+                    // Remember where each axis started so only real travel counts.
+                    _axisCaptureOrigins[key] = position;
+                    return;
+                }
+
+                var travel = position - origin;
+                if (Math.Abs(travel) < AxisCaptureTravel) return;
+
+                var callback = _axisCaptureCallback;
+                var actionId = _capturingAxisActionId;
+                _capturingAxisActionId = null;
+                _axisCaptureCallback = null;
+                _axisCaptureOrigins.Clear();
+
+                var binding = new AxisBinding
+                {
+                    DeviceGuid = deviceGuid,
+                    Axis = axis,
+                    // Moving toward lower raw values means that end is maximum.
+                    Inverted = travel < 0f,
+                    DisplayName = JoystickAxes.DisplayName(axis)
+                };
+                _axisBindings[actionId] = binding;
+                SafeInvoke(callback, binding);
+                return;
+            }
+
+            foreach (var kvp in _axisBindings.ToList())
+            {
+                var binding = kvp.Value;
+                if (binding.DeviceGuid != deviceGuid || binding.Axis != axis) continue;
+                SafeInvoke(AxisActionChanged, kvp.Key, binding.ValueFor(position));
             }
         }
 
@@ -190,6 +354,46 @@ namespace RadioRelay.Client.Input
 
         private void OnRawInputLocked(PttBindingType type, Guid deviceGuid, int code, bool pressed)
         {
+            // An axis capture ignores buttons and keys; only Escape ends it, by clearing.
+            if (_capturingAxisActionId != null)
+            {
+                if (!pressed || type != PttBindingType.Keyboard || code != (int)Keys.Escape) return;
+
+                var axisCallback = _axisCaptureCallback;
+                var axisActionId = _capturingAxisActionId;
+                _capturingAxisActionId = null;
+                _axisCaptureCallback = null;
+                _axisCaptureOrigins.Clear();
+                _axisBindings.Remove(axisActionId);
+                SafeInvoke(axisCallback, null);
+                return;
+            }
+
+            if (_capturingActionId != null)
+            {
+                if (!pressed) return; // Bind on press, not release.
+
+                var callback = _captureCallback;
+                var actionId = _capturingActionId;
+                _capturingActionId = null;
+                _captureCallback = null;
+
+                // Escape clears the binding instead of assigning it.
+                if (type == PttBindingType.Keyboard && code == (int)Keys.Escape)
+                {
+                    SetActionBindingLocked(actionId, null);
+                    SafeInvoke(callback, null);
+                    return;
+                }
+
+                var actionBinding = CreateBinding(type, deviceGuid, code);
+                SetActionBindingLocked(actionId, actionBinding);
+                // The bound input is still held, so key repeat must not fire the action now.
+                _actionDown[actionId] = true;
+                SafeInvoke(callback, actionBinding);
+                return;
+            }
+
             if (_capturingIcpToggle)
             {
                 if (!pressed) return;
@@ -254,6 +458,16 @@ namespace RadioRelay.Client.Input
                 if (pressed && !wasDown) SafeInvoke(IcpTogglePressed);
             }
 
+            // Fire momentary hotkey actions once per press, not per key repeat.
+            foreach (var kvp in _actionBindings.ToList())
+            {
+                if (type != kvp.Value.Type || !BindingMatches(type, deviceGuid, code, kvp.Value)) continue;
+
+                _actionDown.TryGetValue(kvp.Key, out var wasDown);
+                _actionDown[kvp.Key] = pressed;
+                if (pressed && !wasDown) SafeInvoke(ActionTriggered, kvp.Key);
+            }
+
             // Apply one physical input to every matching radio binding.
             foreach (var kvp in _bindings.ToList())
             {
@@ -303,6 +517,20 @@ namespace RadioRelay.Client.Input
             foreach (Action<T> subscriber in handler.GetInvocationList().Cast<Action<T>>())
             {
                 try { subscriber(arg); }
+                catch
+                {
+                    // Isolate input hooks from subscriber and shutdown failures.
+                }
+            }
+        }
+
+        private static void SafeInvoke<T1, T2>(Action<T1, T2>? handler, T1 first, T2 second)
+        {
+            if (handler == null) return;
+
+            foreach (Action<T1, T2> subscriber in handler.GetInvocationList().Cast<Action<T1, T2>>())
+            {
+                try { subscriber(first, second); }
                 catch
                 {
                     // Isolate input hooks from subscriber and shutdown failures.

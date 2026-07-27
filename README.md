@@ -11,6 +11,8 @@ The project is written in C# on .NET 8. The client is a Windows Forms applicatio
 - Frequency-based voice routing
 - Independent PTT A / PTT B bindings per radio
 - Keyboard, mouse, joystick, HOTAS, and gamepad PTT support
+- One keybindings window covering PTT, every radio channel, volume, and ICP panel button
+- Analog axis control of per-radio receive volume from a HOTAS slider, throttle, or rotary
 - Per-radio volume, ear routing, passcode, HUD color, and HUD position
 - Local transmit and receive click sounds
 - Radio-band audio coloration for HF, VHF, UHF channels
@@ -136,6 +138,38 @@ Each radio supports two independent PTT slots:
 - PTT B
 
 Either binding can key the radio. This allows setups such as a HOTAS button plus a keyboard fallback. Holding both at once still counts as one active transmission; releasing one while the other is still held does not end the transmission. PTT bindings can use supported keyboard, mouse, joystick, HOTAS, or gamepad input.
+
+### Keybindings
+
+**Bindings** in the Controls section opens a window that gathers every binding in one
+place, assignable to keyboard keys, mouse side buttons, or joystick/HOTAS buttons:
+
+- Each radio's **PTT A** and **PTT B** slots, the same two bindings shown on the radio
+  cards; changing one updates the other immediately
+- Each radio's nine channel presets, so a channel can be selected directly
+- Each radio's receive volume, as separate up and down steps of 5%
+- Each radio's receive volume as an **analog axis** (see below)
+- Each ICP panel button: the three radio selectors, the nine keypad keys, ENTER, and EXIT
+
+Click a slot, then press the input to bind it. Pressing Escape while a slot is
+listening clears that binding instead. Slots sharing one input with another action are
+highlighted so accidental double bindings are visible. Channel and volume hotkeys stay
+active while controls are locked, matching the ICP panel. These bindings are stored with
+local settings and are not part of an operational profile export.
+
+#### Volume axes
+
+Each radio has a **Volume axis** slot that accepts an analog control such as a HOTAS
+slider, throttle, or rotary. Click the slot, then move the axis toward the position you
+want to read as maximum volume — that direction is recorded, so an axis that rests at the
+"wrong" end still works without a separate invert setting.
+
+Full axis travel spans the same 0% to 300% range as the on-screen volume slider, so the
+axis behaves like holding that slider. A bound axis takes over only when it is moved: the
+saved volume is kept on startup rather than being snapped to wherever the hardware happens
+to be resting. The on-screen slider and the volume step hotkeys stay usable, and the next
+axis movement takes control again. Volume changes driven by an axis are written to settings
+when the client closes.
 
 ### Audio controls
 

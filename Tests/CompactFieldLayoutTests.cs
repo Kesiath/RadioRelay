@@ -52,34 +52,56 @@ public class CompactFieldLayoutTests
     }
 
     [Fact]
-    public void Toolbar_actions_share_remaining_width_and_align_with_the_input_row()
+    public void Toolbar_splits_seven_actions_across_two_rows_without_clipping_labels()
     {
         var delay = new NumericTextBox();
-        var icpButton = new ModernButton { Text = "ICP Unbound" };
-        var lockButton = new ModernButton { Text = "Lock Controls" };
+        var icpButton = new ModernButton { Text = "ICP: Key CapsLock" };
+        var bindingsButton = new ModernButton { Text = "Bindings" };
+        var lockButton = new ModernButton { Text = "Unlock Controls" };
         var hudButton = new ModernButton { Text = "Customize HUD" };
         var exportButton = new ModernButton { Text = "Export Settings" };
         var importButton = new ModernButton { Text = "Import Settings" };
         var method = typeof(MainForm).GetMethod("CreateToolbarRows", BindingFlags.Static | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        using var row = Assert.IsType<TableLayoutPanel>(method!.Invoke(
+        using var rows = Assert.IsType<TableLayoutPanel>(method!.Invoke(
             null,
-            new object[] { delay, icpButton, lockButton, hudButton, exportButton, importButton }));
+            new object[] { delay, icpButton, bindingsButton, lockButton, hudButton, exportButton, importButton }));
 
-        row.Size = new Size(724, 48);
-        row.CreateControl();
-        row.PerformLayout();
+        // The card reserves a section header and vertical padding above these rows.
+        rows.Size = new Size(724, MainFormLayoutPolicy.OperationsStripHeight - 44);
+        rows.CreateControl();
+        rows.PerformLayout();
 
-        Assert.Equal(11, row.ColumnCount);
-        foreach (var column in new[] { 2, 4, 6, 8, 10 })
-            Assert.Equal(SizeType.Percent, row.ColumnStyles[column].SizeType);
-        foreach (var button in new[] { icpButton, lockButton, hudButton, exportButton, importButton })
-        {
+        var firstRow = Assert.IsType<TableLayoutPanel>(rows.GetControlFromPosition(0, 0));
+        var secondRow = Assert.IsType<TableLayoutPanel>(rows.GetControlFromPosition(0, 1));
+        firstRow.PerformLayout();
+        secondRow.PerformLayout();
+
+        Assert.Equal(7, firstRow.ColumnCount);
+        Assert.Equal(SizeType.Absolute, firstRow.ColumnStyles[0].SizeType);
+        foreach (var column in new[] { 2, 4, 6 })
+            Assert.Equal(SizeType.Percent, firstRow.ColumnStyles[column].SizeType);
+
+        Assert.Equal(5, secondRow.ColumnCount);
+        foreach (var column in new[] { 0, 2, 4 })
+            Assert.Equal(SizeType.Percent, secondRow.ColumnStyles[column].SizeType);
+
+        // The upper buttons align with the PTT field's caption; the lower ones only need a gap.
+        foreach (var button in new[] { icpButton, bindingsButton, lockButton })
             Assert.Equal(16, button.Margin.Top);
-            Assert.Equal(0, button.Margin.Bottom);
+        foreach (var button in new[] { hudButton, exportButton, importButton })
+            Assert.Equal(8, button.Margin.Top);
+
+        var actionButtons = new[] { icpButton, bindingsButton, lockButton, hudButton, exportButton, importButton };
+        foreach (var button in actionButtons)
+        {
             Assert.Equal(32, button.Height);
+            Assert.True(
+                TextRenderer.MeasureText(button.Text, button.Font).Width <= button.Width,
+                $"\"{button.Text}\" needs more than its {button.Width}px button.");
+            Assert.True(button.Parent!.Bottom <= rows.DisplayRectangle.Bottom);
         }
-        Assert.InRange(Math.Abs(lockButton.Width - importButton.Width), 0, 3);
+        Assert.True(secondRow.Top >= firstRow.Bottom);
     }
 
     [Fact]

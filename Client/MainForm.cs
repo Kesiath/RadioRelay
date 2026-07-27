@@ -153,6 +153,7 @@ namespace RadioRelay.Client
 
         private readonly ModernButton _hudLayoutButton = new() { Text = "Customize HUD" };
         private readonly ModernButton _icpBindingButton = new() { Text = "ICP Unbound" };
+        private readonly ModernButton _bindingsButton = new() { Text = "Bindings" };
         private readonly ModernButton _controlLockButton = new() { Text = "Lock Controls" };
         private readonly ModernButton _exportSettingsButton = new() { Text = "Export Settings" };
         private readonly ModernButton _importSettingsButton = new() { Text = "Import Settings" };
@@ -176,6 +177,8 @@ namespace RadioRelay.Client
         private bool _refreshingApplicationAmbience;
 
         private readonly List<RadioRow> _radioRows = new();
+        // Keyed by catalog action id so bindings survive radio and channel renames.
+        private readonly Dictionary<string, HotkeyAction> _hotkeyActions;
 
         // Use local aliases for shared layout policy values.
         private const int PreferredWindowWidth = MainFormLayoutPolicy.FixedWindowWidth;
@@ -195,6 +198,7 @@ namespace RadioRelay.Client
         {
             _settings = AppSettings.Load();
             _channels = BuildChannelsFromSettings();
+            _hotkeyActions = HotkeyActionCatalog.Build(_channels).ToDictionary(action => action.Id, StringComparer.Ordinal);
             _overlay = new TransmissionOverlayForm(_channels);
             _icpOverlay = new IcpOverlayForm(_channels);
 
@@ -221,6 +225,7 @@ namespace RadioRelay.Client
             WireEvents();
             ApplySavedGlobalSettings();
             ApplySavedPttBindings();
+            ApplySavedActionBindings();
         }
 
         private List<RadioChannel> BuildChannelsFromSettings()
@@ -907,49 +912,78 @@ namespace RadioRelay.Client
             return row;
         }
 
+        // Two rows keep every label readable now that the toolbar carries seven buttons.
         private static TableLayoutPanel CreateToolbarRows(
             NumericTextBox pttReleaseDelayBox,
             Button icpBindingButton,
+            Button bindingsButton,
             Button controlLockButton,
             Button hudLayoutButton,
             Button exportSettingsButton,
             Button importSettingsButton)
         {
             const int buttonHeight = 32;
-            foreach (var button in new[] { icpBindingButton, controlLockButton, hudLayoutButton, exportSettingsButton, importSettingsButton })
+            const int pttFieldWidth = 86;
+
+            // The first row aligns its buttons with the PTT field's caption.
+            foreach (var button in new[] { icpBindingButton, bindingsButton, controlLockButton })
             {
                 button.Height = buttonHeight;
                 button.Dock = DockStyle.Fill;
                 button.Margin = new Padding(0, FieldCaptionHeight, 0, 0);
             }
+            foreach (var button in new[] { hudLayoutButton, exportSettingsButton, importSettingsButton })
+            {
+                button.Height = buttonHeight;
+                button.Dock = DockStyle.Fill;
+                button.Margin = new Padding(0, Gap, 0, 0);
+            }
 
+            var firstRow = CreateToolbarRow(4);
+            firstRow.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, pttFieldWidth);
+            firstRow.Controls.Add(CreateCompactField("PTT ms", pttReleaseDelayBox, pttFieldWidth), 0, 0);
+            firstRow.Controls.Add(icpBindingButton, 2, 0);
+            firstRow.Controls.Add(bindingsButton, 4, 0);
+            firstRow.Controls.Add(controlLockButton, 6, 0);
+
+            var secondRow = CreateToolbarRow(3);
+            secondRow.Controls.Add(hudLayoutButton, 0, 0);
+            secondRow.Controls.Add(exportSettingsButton, 2, 0);
+            secondRow.Controls.Add(importSettingsButton, 4, 0);
+
+            var rows = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = new Padding(0),
+                Padding = new Padding(0)
+            };
+            rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            rows.RowStyles.Add(new RowStyle(SizeType.Absolute, FieldCaptionHeight + buttonHeight));
+            rows.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            rows.Controls.Add(firstRow, 0, 0);
+            rows.Controls.Add(secondRow, 0, 1);
+            return rows;
+        }
+
+        // Builds equal-width toolbar cells separated by fixed gap columns.
+        private static TableLayoutPanel CreateToolbarRow(int cellCount)
+        {
             var row = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                ColumnCount = 11,
+                ColumnCount = cellCount * 2 - 1,
                 RowCount = 1,
                 Margin = new Padding(0),
                 Padding = new Padding(0)
             };
             row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 86));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Gap));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Gap));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Gap));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Gap));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Gap));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
-
-            row.Controls.Add(CreateCompactField("PTT ms", pttReleaseDelayBox, 86), 0, 0);
-            row.Controls.Add(icpBindingButton, 2, 0);
-            row.Controls.Add(controlLockButton, 4, 0);
-            row.Controls.Add(hudLayoutButton, 6, 0);
-            row.Controls.Add(exportSettingsButton, 8, 0);
-            row.Controls.Add(importSettingsButton, 10, 0);
+            for (var cell = 0; cell < cellCount; cell++)
+            {
+                if (cell > 0) row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Gap));
+                row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / cellCount));
+            }
             return row;
         }
 
@@ -1275,6 +1309,7 @@ namespace RadioRelay.Client
             _hudLayoutButton.Text = "Customize HUD";
             StyleButton(_hudLayoutButton);
             StyleButton(_icpBindingButton);
+            StyleButton(_bindingsButton);
             StyleButton(_controlLockButton);
             StyleButton(_exportSettingsButton);
             StyleButton(_importSettingsButton);
@@ -1347,8 +1382,15 @@ namespace RadioRelay.Client
             };
             toolbar.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
             toolbar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            toolbar.Controls.Add(CreateSectionHeader("Controls", "PTT / ICP / HUD / profile"), 0, 0);
-            toolbar.Controls.Add(CreateToolbarRows(_pttReleaseDelayBox, _icpBindingButton, _controlLockButton, _hudLayoutButton, _exportSettingsButton, _importSettingsButton), 0, 1);
+            toolbar.Controls.Add(CreateSectionHeader("Controls", "PTT / ICP / KEYS / HUD / profile"), 0, 0);
+            toolbar.Controls.Add(CreateToolbarRows(
+                _pttReleaseDelayBox,
+                _icpBindingButton,
+                _bindingsButton,
+                _controlLockButton,
+                _hudLayoutButton,
+                _exportSettingsButton,
+                _importSettingsButton), 0, 1);
             AddPageRow(toolbar, 10);
 
             foreach (var ch in _channels)
@@ -1746,6 +1788,7 @@ namespace RadioRelay.Client
                 SaveCurrentSettings();
             };
             _icpBindingButton.Click += (_, _) => StartIcpToggleCapture();
+            _bindingsButton.Click += (_, _) => OpenKeybindingsWindow();
 
             _hudLayoutButton.Click += (_, _) =>
             {
@@ -1782,6 +1825,8 @@ namespace RadioRelay.Client
             _pttInput.PttUp += OnPttUp;
             _pttInput.IcpTogglePressed += () => PostToUi(_icpOverlay.ToggleOverlay);
             _pttInput.EscapePressed += () => PostToUi(HandleGlobalEscape);
+            _pttInput.ActionTriggered += actionId => PostToUi(() => HandleHotkeyAction(actionId));
+            _pttInput.AxisActionChanged += (actionId, value) => PostToUi(() => HandleAxisAction(actionId, value));
 
             _audioEngine = new AudioEngine(_channels, clientId: _identity) { Callsign = _callsignBox.Text };
             _audioEngine.AudioCaptured += (_, e) => _relayClient?.SendAudio(e.Packet);
@@ -1938,6 +1983,7 @@ namespace RadioRelay.Client
             _controlLockButton.BackColor = state.IsLocked ? Theme.AccentOrange : Theme.FieldBackground;
             _controlLockButton.ForeColor = state.IsLocked ? Color.Black : Theme.Text;
             _icpBindingButton.Enabled = state.CanChangePttBinding;
+            _bindingsButton.Enabled = state.CanChangePttBinding;
 
             foreach (var row in _radioRows)
             {
@@ -2073,10 +2119,64 @@ namespace RadioRelay.Client
             }
         }
 
+        private void ApplySavedActionBindings()
+        {
+            foreach (var saved in _settings.ActionBindings ?? new List<ActionBindingSettings>())
+            {
+                // Drop ids that no longer exist, or that belong to PTT and axis slots,
+                // so stale entries cannot fire from the wrong table.
+                if (string.IsNullOrEmpty(saved.Action) ||
+                    !_hotkeyActions.TryGetValue(saved.Action, out var action) ||
+                    !action.IsHotkey)
+                {
+                    continue;
+                }
+                _pttInput.SetActionBinding(saved.Action, FromSlotSettings(saved.Binding));
+            }
+
+            foreach (var saved in _settings.AxisBindings ?? new List<AxisBindingSettings>())
+            {
+                if (string.IsNullOrEmpty(saved.Action) ||
+                    !_hotkeyActions.TryGetValue(saved.Action, out var axisAction) ||
+                    !axisAction.IsAxis)
+                {
+                    continue;
+                }
+                _pttInput.SetAxisBinding(saved.Action, new AxisBinding
+                {
+                    DeviceGuid = saved.DeviceGuid,
+                    Axis = saved.Axis,
+                    Inverted = saved.Inverted,
+                    DisplayName = saved.DisplayName
+                });
+            }
+        }
+
         private void SetPttLabelUnbound(Label label)
         {
             label.Text = "Unbound";
             label.ForeColor = Theme.AccentOrange;
+        }
+
+        private void RefreshPttBindingLabels()
+        {
+            foreach (var row in _radioRows)
+            {
+                ApplyPttLabel(row.PttPrimaryLabel, _pttInput.GetBinding(row.Channel, PttSlot.Primary));
+                ApplyPttLabel(row.PttSecondaryLabel, _pttInput.GetBinding(row.Channel, PttSlot.Secondary));
+            }
+        }
+
+        private void ApplyPttLabel(Label label, PttBinding? binding)
+        {
+            if (binding == null)
+            {
+                SetPttLabelUnbound(label);
+                return;
+            }
+
+            label.Text = CompactPttDisplayName(binding.DisplayName);
+            label.ForeColor = Theme.AccentGreen;
         }
 
         private void ApplySavedSlot(PttSlotSettings saved, RadioChannel channel, PttSlot slot, Label label)
@@ -2091,8 +2191,7 @@ namespace RadioRelay.Client
                 DisplayName = saved.DisplayName
             };
             _pttInput.SetBinding(channel, slot, binding);
-            label.Text = CompactPttDisplayName(binding.DisplayName);
-            label.ForeColor = Theme.AccentGreen;
+            ApplyPttLabel(label, binding);
         }
 
         private static PttBinding? FromSlotSettings(PttSlotSettings? saved)
@@ -2119,6 +2218,26 @@ namespace RadioRelay.Client
             _settings.IcpToggle = ToSlotSettings(_pttInput.GetIcpToggleBinding());
             _settings.IcpX = _icpOverlay.Left;
             _settings.IcpY = _icpOverlay.Top;
+            // Sort by id so the settings file stays stable between saves.
+            _settings.ActionBindings = _pttInput.GetActionBindings()
+                .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => new ActionBindingSettings
+                {
+                    Action = pair.Key,
+                    Binding = ToSlotSettings(pair.Value)
+                })
+                .ToList();
+            _settings.AxisBindings = _pttInput.GetAxisBindings()
+                .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => new AxisBindingSettings
+                {
+                    Action = pair.Key,
+                    DeviceGuid = pair.Value.DeviceGuid,
+                    Axis = pair.Value.Axis,
+                    Inverted = pair.Value.Inverted,
+                    DisplayName = pair.Value.DisplayName
+                })
+                .ToList();
 
             _settings.InputDeviceIndex = _inputDeviceBox.SelectedItem is DeviceItem inItem ? inItem.Index : -1;
             _settings.OutputDeviceIndex = _outputDeviceBox.SelectedItem is DeviceItem outItem ? outItem.Index : -1;
@@ -2410,6 +2529,103 @@ namespace RadioRelay.Client
             SaveCurrentSettings();
         }
 
+        private void OpenKeybindingsWindow()
+        {
+            if (_controlLockEnabled)
+            {
+                LogSafe("Unlock controls before changing keybindings.");
+                return;
+            }
+
+            ExitHudCustomizationMode();
+            // Rebuild the catalog so slot labels show current radio and channel names.
+            using var window = new KeybindingsForm(_pttInput, HotkeyActionCatalog.Build(_channels), _channels);
+            window.BindingsChanged += (_, _) =>
+            {
+                // PTT is also shown on the radio cards, so mirror any change back.
+                RefreshPttBindingLabels();
+                SaveCurrentSettings();
+            };
+            window.ShowDialog(this);
+            RefreshPttBindingLabels();
+            SaveCurrentSettings();
+        }
+
+        private void HandleHotkeyAction(string actionId)
+        {
+            if (IsDisposed || Disposing) return;
+            if (!_hotkeyActions.TryGetValue(actionId, out var action)) return;
+
+            switch (action.Kind)
+            {
+                case HotkeyActionKind.RadioChannelSelect:
+                    SelectChannelByHotkey(action);
+                    break;
+                case HotkeyActionKind.RadioVolumeUp:
+                    AdjustVolumeByHotkey(action, HotkeyActionCatalog.VolumeStepPercent);
+                    break;
+                case HotkeyActionKind.RadioVolumeDown:
+                    AdjustVolumeByHotkey(action, -HotkeyActionCatalog.VolumeStepPercent);
+                    break;
+                case HotkeyActionKind.IcpRadioSelect:
+                    _icpOverlay.PressRadio(action.RadioIndex);
+                    break;
+                case HotkeyActionKind.IcpChannelSelect:
+                    _icpOverlay.PressChannel(action.ChannelNumber);
+                    break;
+                case HotkeyActionKind.IcpEnter:
+                    _icpOverlay.PressEnter();
+                    break;
+                case HotkeyActionKind.IcpExit:
+                    _icpOverlay.PressExit();
+                    break;
+            }
+        }
+
+        private void HandleAxisAction(string actionId, float value)
+        {
+            if (IsDisposed || Disposing) return;
+            if (!_hotkeyActions.TryGetValue(actionId, out var action)) return;
+            if (action.Kind != HotkeyActionKind.RadioVolumeAxis) return;
+
+            var row = RadioRowAt(action.RadioIndex);
+            if (row == null) return;
+
+            // The axis spans the slider's whole range, so it reads like grabbing the slider.
+            var span = row.Vol.Maximum - row.Vol.Minimum;
+            var target = row.Vol.Minimum + (int)Math.Round(Math.Clamp(value, 0f, 1f) * span);
+            target = Math.Clamp(target, row.Vol.Minimum, row.Vol.Maximum);
+            if (target == row.Vol.Value) return;
+
+            // Saving is deliberately left to shutdown; an axis sweep must not thrash the disk.
+            row.Vol.Value = target;
+        }
+
+        private void SelectChannelByHotkey(HotkeyAction action)
+        {
+            var row = RadioRowAt(action.RadioIndex);
+            if (row == null || row.Channel.SelectedChannel == action.ChannelNumber) return;
+
+            ApplyRadioChannelSelection(row, action.ChannelNumber);
+            LogSafe($"{row.Channel.DisplayName} tuned to channel {row.Channel.GetChannelDisplayName(action.ChannelNumber)}.");
+        }
+
+        private void AdjustVolumeByHotkey(HotkeyAction action, int stepPercent)
+        {
+            var row = RadioRowAt(action.RadioIndex);
+            if (row == null) return;
+
+            var next = Math.Clamp(row.Vol.Value + stepPercent, row.Vol.Minimum, row.Vol.Maximum);
+            if (next == row.Vol.Value) return;
+
+            // The slider's ValueChanged handler applies the change to the audio engine.
+            row.Vol.Value = next;
+            SaveCurrentSettings();
+        }
+
+        private RadioRow? RadioRowAt(int radioIndex) =>
+            radioIndex >= 0 && radioIndex < _radioRows.Count ? _radioRows[radioIndex] : null;
+
         private void HandleGlobalEscape()
         {
             if (_hudEditMode)
@@ -2440,13 +2656,7 @@ namespace RadioRelay.Client
             _icpBindingButton.BackColor = binding == null ? Theme.FieldBackground : Theme.TealDim;
         }
 
-        internal static string CompactIcpBindingName(PttBinding binding) => binding.Type switch
-        {
-            PttBindingType.Keyboard => $"Key {(Keys)binding.KeyCode}",
-            PttBindingType.MouseButton => $"Mouse {binding.ButtonIndex + 3}",
-            PttBindingType.JoystickButton => $"Joy {binding.ButtonIndex + 1}",
-            _ => CompactPttDisplayName(binding.DisplayName)
-        };
+        internal static string CompactIcpBindingName(PttBinding binding) => binding.ShortName;
 
         private void ApplyRadioChannelSelection(RadioRow row, int channelNumber)
         {
@@ -2483,18 +2693,10 @@ namespace RadioRelay.Client
         {
             button.Text = originalButtonText;
             button.Enabled = true;
-
-            if (binding == null)
-            {
-                label.Text = "Unbound";
-                label.ForeColor = Theme.AccentOrange;
-                LogSafe($"{channel.Name} PTT binding cleared.");
-                return;
-            }
-
-            label.Text = CompactPttDisplayName(binding.DisplayName);
-            label.ForeColor = Theme.AccentGreen;
-            LogSafe($"{channel.Name} PTT bound to {binding.DisplayName}");
+            ApplyPttLabel(label, binding);
+            LogSafe(binding == null
+                ? $"{channel.Name} PTT binding cleared."
+                : $"{channel.Name} PTT bound to {binding.DisplayName}");
         }
 
         private PresenceSubscription[] BuildPresenceSubscriptions() =>

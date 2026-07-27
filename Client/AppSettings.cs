@@ -21,6 +21,28 @@ namespace RadioRelay.Client
         public string DisplayName { get; set; } = "";
     }
 
+    /// <summary>
+    /// Stores one hotkey binding; <see cref="Action"/> is a
+    /// <see cref="HotkeyActionCatalog"/> action id.
+    /// </summary>
+    public class ActionBindingSettings
+    {
+        public string Action { get; set; } = "";
+        public PttSlotSettings Binding { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Stores one analog axis assignment for a <see cref="HotkeyActionCatalog"/> action.
+    /// </summary>
+    public class AxisBindingSettings
+    {
+        public string Action { get; set; } = "";
+        public Guid DeviceGuid { get; set; }
+        public JoystickAxis Axis { get; set; }
+        public bool Inverted { get; set; }
+        public string DisplayName { get; set; } = "";
+    }
+
     public class RadioPresetSettings
     {
         public int Channel { get; set; }
@@ -72,6 +94,9 @@ namespace RadioRelay.Client
         public PttSlotSettings IcpToggle { get; set; } = new();
         public int? IcpX { get; set; }
         public int? IcpY { get; set; }
+        // Hotkey and axis bindings are machine-local and omitted from profile exports.
+        public List<ActionBindingSettings> ActionBindings { get; set; } = new();
+        public List<AxisBindingSettings> AxisBindings { get; set; } = new();
 
         public int InputDeviceIndex { get; set; } = -1;
         public int OutputDeviceIndex { get; set; } = -1;

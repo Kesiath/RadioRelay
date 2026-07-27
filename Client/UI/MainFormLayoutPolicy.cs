@@ -13,7 +13,8 @@ namespace RadioRelay.Client.UI
         public const int MaxContentWidth = 760;
         public const int ConnectionStripHeight = 296;
         public const int SetupStripHeight = 136;
-        public const int OperationsStripHeight = 92;
+        // Two button rows: caption offset plus button, then gap plus button.
+        public const int OperationsStripHeight = 132;
         public const int RadioCardHeight = 176;
         public const int RadioTitleColumnWidth = 136;
         public const int RadioActivityBadgeWidth = 70;

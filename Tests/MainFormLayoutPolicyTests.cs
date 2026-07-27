@@ -32,6 +32,6 @@ public class MainFormLayoutPolicyTests
     {
         var budget = MainFormLayoutPolicy.EstimatedMainPageHeight(radioCount: 3);
 
-        Assert.InRange(budget, 1120, 1250);
+        Assert.InRange(budget, 1120, 1300);
     }
 }
