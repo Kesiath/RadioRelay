@@ -38,6 +38,13 @@ namespace RadioRelay.Client.Radio
             get => _volume;
             set => _volume = Math.Clamp(value, 0f, MaxReceiveVolume);
         }
+        /// <summary>
+        /// Power state, tracked apart from <see cref="Volume"/> so a radio can be
+        /// switched off without losing its level, and so a volume control moved to
+        /// zero never leaves the radio unable to come back.
+        /// </summary>
+        public bool IsPoweredOn { get; set; } = true;
+
         public bool IsIntercom { get; set; } = false;
 
         /// <summary>

@@ -11,7 +11,8 @@ The project is written in C# on .NET 8. The client is a Windows Forms applicatio
 - Frequency-based voice routing
 - Independent PTT A / PTT B bindings per radio
 - Keyboard, mouse, joystick, HOTAS, and gamepad PTT support
-- One keybindings window covering PTT, every radio channel, volume, and ICP panel button
+- Per-radio power switch, on the radio card and bindable to a key
+- One keybindings window covering PTT, power, every radio channel, volume, and ICP panel button
 - Analog axis control of per-radio receive volume from a HOTAS slider, throttle, or rotary
 - Per-radio volume, ear routing, passcode, HUD color, and HUD position
 - Local transmit and receive click sounds
@@ -122,6 +123,21 @@ A radio can be configured with:
 - PTT A binding
 - PTT B binding
 
+### Radio power
+
+Each radio card carries a **PWR** button that switches that radio on or off. A switched-off
+radio is silent, stops being counted in channel presence, and cannot transmit, so its PTT
+does nothing while it is off.
+
+Power is tracked separately from volume. Switching off keeps the level on the volume
+slider, and switching back on restores it, so power is not a way of losing a carefully set
+level. This separation also means a volume control moved all the way down never leaves a
+radio unable to come back: the radio is still on, so moving the control back up is enough.
+
+Power can also be bound to a key, as a toggle or as separate on and off actions — see
+[Keybindings](#keybindings). Power state is saved with local settings and is not part of an
+operational profile export.
+
 ### Frequencies
 
 The server routes voice by frequency. If two users are not on the same frequency, their audio is not relayed to each other for that radio. Frequency matching allows a small tolerance so normal decimal entry differences do not break routing.
@@ -146,6 +162,7 @@ place, assignable to keyboard keys, mouse side buttons, or joystick/HOTAS button
 
 - Each radio's **PTT A** and **PTT B** slots, the same two bindings shown on the radio
   cards; changing one updates the other immediately
+- Each radio's power switch, as **toggle**, **on**, and **off** actions
 - Each radio's nine channel presets, so a channel can be selected directly
 - Each radio's receive volume, as separate up and down steps of 5%
 - Each radio's receive volume as an **analog axis** (see below)

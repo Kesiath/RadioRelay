@@ -112,13 +112,13 @@ public class PttSlotCatalogTests
     }
 
     [Fact]
-    public void Radio_groups_hold_ptt_channel_and_volume_slots_together()
+    public void Radio_groups_hold_ptt_power_channel_and_volume_slots_together()
     {
         var actions = HotkeyActionCatalog.Build(TwoRadios());
         var group = actions.Where(action => action.Group == "RADIO 2").ToArray();
 
-        // 2 PTT + 9 channels + volume up/down/axis.
-        Assert.Equal(2 + RadioChannel.PresetCount + 3, group.Length);
+        // 2 PTT + power toggle/on/off + 9 channels + volume up/down/axis.
+        Assert.Equal(2 + 3 + RadioChannel.PresetCount + 3, group.Length);
         Assert.All(group, action => Assert.Equal(1, action.RadioIndex));
     }
 }

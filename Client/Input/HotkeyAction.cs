@@ -11,6 +11,9 @@ namespace RadioRelay.Client.Input
     {
         RadioPttPrimary,
         RadioPttSecondary,
+        RadioPowerToggle,
+        RadioPowerOn,
+        RadioPowerOff,
         RadioChannelSelect,
         RadioVolumeUp,
         RadioVolumeDown,
@@ -69,6 +72,10 @@ namespace RadioRelay.Client.Input
         public static string RadioPttId(int radioIndex, PttSlot slot) =>
             $"radio.{radioIndex}.ptt.{(slot == PttSlot.Primary ? "a" : "b")}";
 
+        public static string RadioPowerToggleId(int radioIndex) => $"radio.{radioIndex}.power.toggle";
+        public static string RadioPowerOnId(int radioIndex) => $"radio.{radioIndex}.power.on";
+        public static string RadioPowerOffId(int radioIndex) => $"radio.{radioIndex}.power.off";
+
         public static string RadioChannelId(int radioIndex, int channel) => $"radio.{radioIndex}.channel.{channel}";
         public static string RadioVolumeUpId(int radioIndex) => $"radio.{radioIndex}.volume.up";
         public static string RadioVolumeDownId(int radioIndex) => $"radio.{radioIndex}.volume.down";
@@ -100,6 +107,31 @@ namespace RadioRelay.Client.Input
                     Kind = HotkeyActionKind.RadioPttSecondary,
                     Group = group,
                     DisplayName = "PTT B",
+                    RadioIndex = index
+                });
+
+                actions.Add(new HotkeyAction
+                {
+                    Id = RadioPowerToggleId(index),
+                    Kind = HotkeyActionKind.RadioPowerToggle,
+                    Group = group,
+                    DisplayName = "Power toggle",
+                    RadioIndex = index
+                });
+                actions.Add(new HotkeyAction
+                {
+                    Id = RadioPowerOnId(index),
+                    Kind = HotkeyActionKind.RadioPowerOn,
+                    Group = group,
+                    DisplayName = "Power on",
+                    RadioIndex = index
+                });
+                actions.Add(new HotkeyAction
+                {
+                    Id = RadioPowerOffId(index),
+                    Kind = HotkeyActionKind.RadioPowerOff,
+                    Group = group,
+                    DisplayName = "Power off",
                     RadioIndex = index
                 });
 

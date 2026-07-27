@@ -60,7 +60,10 @@ namespace RadioRelay.Client
         // Machine-local label; deliberately omitted from operational exports.
         public string LocalName { get; set; } = "";
         public float Frequency { get; set; }
+        // Stores the level the slider carries, which power state then gates.
         public float Volume { get; set; } = 1f;
+        // Older profiles predate the power switch and are treated as switched on.
+        public bool PoweredOn { get; set; } = true;
         public RadioEar Ear { get; set; } = RadioEar.Both;
         public string Passcode { get; set; } = "";
         public int SelectedChannel { get; set; } = 1;

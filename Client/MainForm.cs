@@ -31,6 +31,7 @@ namespace RadioRelay.Client
             public required Button PttSecondaryButton;
             public required Label PttSecondaryLabel;
             public required Button ColorButton;
+            public required Button PowerButton;
             public required Label UserCountLabel;
             public required Panel Rail;
             public required Label StatusBadge;
@@ -224,8 +225,18 @@ namespace RadioRelay.Client
             BuildUi();
             WireEvents();
             ApplySavedGlobalSettings();
+            ApplySavedRadioPower();
             ApplySavedPttBindings();
             ApplySavedActionBindings();
+        }
+
+        private void ApplySavedRadioPower()
+        {
+            foreach (var row in _radioRows)
+            {
+                ApplyRadioVolume(row);
+                UpdatePowerButton(row);
+            }
         }
 
         private List<RadioChannel> BuildChannelsFromSettings()
@@ -271,6 +282,7 @@ namespace RadioRelay.Client
                 legacyFrequency: saved.Frequency,
                 legacyPasscode: saved.Passcode);
             ch.Volume = Math.Clamp(saved.Volume, 0f, RadioChannel.MaxReceiveVolume);
+            ch.IsPoweredOn = saved.PoweredOn;
             ch.Ear = saved.Ear;
             ch.HudColor = Color.FromArgb(saved.HudColorArgb);
             if (saved.HudX.HasValue && saved.HudY.HasValue)
@@ -1050,12 +1062,13 @@ namespace RadioRelay.Client
             NumericTextBox freq,
             ModernSlider vol,
             Label volValue,
-            DarkComboBox ear)
+            DarkComboBox ear,
+            Button powerButton)
         {
             var row = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                ColumnCount = 6,
+                ColumnCount = 8,
                 RowCount = 1,
                 Margin = new Padding(0),
                 Padding = new Padding(0)
@@ -1065,13 +1078,17 @@ namespace RadioRelay.Client
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Gap));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Gap));
+            // Power sits beside the level it gates.
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Gap));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
             // Separate the output selector from the activity rail.
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 12));
 
             row.Controls.Add(CreateCompactField("Frequency (MHz)", freq, 108), 0, 0);
             row.Controls.Add(CreateSliderCell("VOL", vol, volValue), 2, 0);
-            row.Controls.Add(CreateCompactField("Output", ear, 104), 4, 0);
+            row.Controls.Add(CreateFixedField("PWR", powerButton, 62), 4, 0);
+            row.Controls.Add(CreateCompactField("Output", ear, 104), 6, 0);
             return row;
         }
 
@@ -1481,9 +1498,20 @@ namespace RadioRelay.Client
                 StyleButton(colorButton);
                 colorButton.BackColor = ch.HudColor;
 
+                var powerButton = new ModernButton
+                {
+                    Text = "ON",
+                    Width = 56,
+                    Height = 28,
+                    CornerRadius = 6,
+                    Margin = Padding.Empty,
+                    AccessibleName = $"{ch.Name} power"
+                };
+                StyleButton(powerButton);
+
                 body.Controls.Add(CreateRadioHeaderRow(nameBox, userCountHeaderLabel, passcode, encryptState, colorButton, statusBadge), 0, 0);
                 FitRadioNameFont(nameBox);
-                body.Controls.Add(CreateRadioSettingsRow(freq, vol, volValue, ear), 0, 1);
+                body.Controls.Add(CreateRadioSettingsRow(freq, vol, volValue, ear, powerButton), 0, 1);
 
                 var pttPrimaryButton = new ModernButton { Text = "PTT A", Width = 74, Height = 30 };
                 StyleButton(pttPrimaryButton);
@@ -1512,6 +1540,7 @@ namespace RadioRelay.Client
                     PttSecondaryButton = pttSecondaryButton,
                     PttSecondaryLabel = pttSecondaryLabel,
                     ColorButton = colorButton,
+                    PowerButton = powerButton,
                     UserCountLabel = userCountLabel,
                     Rail = rail,
                     StatusBadge = statusBadge,
@@ -1677,22 +1706,7 @@ namespace RadioRelay.Client
                     RefreshChannelSelector(localRow);
                     _icpOverlay.RefreshChannelNames();
                 };
-                localRow.Vol.ValueChanged += (_, _) =>
-                {
-                    bool wasEnabled = localRow.Channel.Volume > 0f;
-                    localRow.Channel.Volume = localRow.Vol.Value / 100f;
-                    localRow.VolumeValueLabel.Text = $"{localRow.Vol.Value}%";
-                    if (localRow.Channel.Volume <= 0f)
-                    {
-                        CancelPttReleaseTimer(localRow.Channel);
-                        _activityTracker.RemoteEnded(localRow.Channel, "");
-                        _overlay.SuppressChannel(localRow.Channel);
-                    }
-                    _audioEngine?.UpdateChannelVolume(localRow.Channel);
-                    if (wasEnabled != (localRow.Channel.Volume > 0f))
-                        ResubscribeIfConnected();
-                    UpdateRadioActivity(localRow.Channel);
-                };
+                localRow.Vol.ValueChanged += (_, _) => ApplyRadioVolume(localRow);
                 localRow.Ear.SelectedIndexChanged += (_, _) =>
                 {
                     if (localRow.Ear.SelectedItem is RadioEar ear)
@@ -1714,6 +1728,9 @@ namespace RadioRelay.Client
                     StartPttCapture(localRow.Channel, PttSlot.Primary, localRow.PttPrimaryButton, localRow.PttPrimaryLabel);
                 localRow.PttSecondaryButton.Click += (_, _) =>
                     StartPttCapture(localRow.Channel, PttSlot.Secondary, localRow.PttSecondaryButton, localRow.PttSecondaryLabel);
+
+                localRow.PowerButton.Click += (_, _) =>
+                    SetRadioPower(localRow, !localRow.Channel.IsPoweredOn);
 
                 localRow.ColorButton.Click += (_, _) =>
                 {
@@ -1907,6 +1924,51 @@ namespace RadioRelay.Client
                 row.Rail.BackColor = Theme.SoftBorder;
             }
             row.StatusBadge.Invalidate();
+        }
+
+        /// <summary>
+        /// Pushes a row's level through its power switch. The slider keeps the level
+        /// even while the radio is off, so switching back on restores it.
+        /// </summary>
+        private void ApplyRadioVolume(RadioRow row)
+        {
+            var wasAudible = row.Channel.Volume > 0f;
+            row.Channel.Volume = RadioPowerState.EffectiveVolume(
+                row.Channel.IsPoweredOn,
+                row.Vol.Value / 100f);
+            row.VolumeValueLabel.Text = $"{row.Vol.Value}%";
+
+            if (row.Channel.Volume <= 0f)
+            {
+                CancelPttReleaseTimer(row.Channel);
+                _activityTracker.RemoteEnded(row.Channel, "");
+                _overlay.SuppressChannel(row.Channel);
+            }
+
+            _audioEngine?.UpdateChannelVolume(row.Channel);
+            if (wasAudible != (row.Channel.Volume > 0f))
+                ResubscribeIfConnected();
+            UpdateRadioActivity(row.Channel);
+        }
+
+        private void SetRadioPower(RadioRow row, bool poweredOn)
+        {
+            if (row.Channel.IsPoweredOn == poweredOn) return;
+
+            row.Channel.IsPoweredOn = poweredOn;
+            ApplyRadioVolume(row);
+            UpdatePowerButton(row);
+            LogSafe($"{row.Channel.DisplayName} switched {(poweredOn ? "on" : "off")}.");
+            SaveCurrentSettings();
+        }
+
+        private static void UpdatePowerButton(RadioRow row)
+        {
+            var state = RadioPowerState.For(row.Channel.IsPoweredOn);
+            row.PowerButton.Text = state.ToggleButtonText;
+            row.PowerButton.BackColor = state.IsOn ? Theme.TealDim : Theme.AccentRed;
+            row.PowerButton.ForeColor = state.IsOn ? Theme.Text : Color.Black;
+            row.PowerButton.Invalidate();
         }
 
         private static void UpdateEncryptState(RadioRow row)
@@ -2269,7 +2331,9 @@ namespace RadioRelay.Client
                     Name = row.Channel.Name,
                     LocalName = row.Channel.LocalName,
                     Frequency = row.Channel.Frequency,
-                    Volume = row.Channel.Volume,
+                    // Persist the slider level, not the power-gated value.
+                    Volume = row.Vol.Value / 100f,
+                    PoweredOn = row.Channel.IsPoweredOn,
                     Ear = row.Channel.Ear,
                     Passcode = row.Channel.Passcode,
                     SelectedChannel = row.Channel.SelectedChannel,
@@ -2386,8 +2450,8 @@ namespace RadioRelay.Client
                     row.ApplyingPreset = false;
                 }
                 _overlay.SetUserCount(row.Channel, 0);
-                if (row.Channel.Volume <= 0f) _overlay.SuppressChannel(row.Channel);
-                UpdateRadioActivity(row.Channel);
+                ApplyRadioVolume(row);
+                UpdatePowerButton(row);
             }
         }
 
@@ -2558,6 +2622,18 @@ namespace RadioRelay.Client
 
             switch (action.Kind)
             {
+                case HotkeyActionKind.RadioPowerToggle:
+                    if (RadioRowAt(action.RadioIndex) is { } toggleRow)
+                        SetRadioPower(toggleRow, !toggleRow.Channel.IsPoweredOn);
+                    break;
+                case HotkeyActionKind.RadioPowerOn:
+                    if (RadioRowAt(action.RadioIndex) is { } onRow)
+                        SetRadioPower(onRow, true);
+                    break;
+                case HotkeyActionKind.RadioPowerOff:
+                    if (RadioRowAt(action.RadioIndex) is { } offRow)
+                        SetRadioPower(offRow, false);
+                    break;
                 case HotkeyActionKind.RadioChannelSelect:
                     SelectChannelByHotkey(action);
                     break;
