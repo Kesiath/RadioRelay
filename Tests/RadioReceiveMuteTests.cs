@@ -16,10 +16,10 @@ public class RadioReceiveMuteTests
     [InlineData(0f, true)]
     [InlineData(0.01f, false)]
     [InlineData(1f, false)]
-    public void Zero_volume_disables_the_receiver(float volume, bool expectedDisabled)
+    public void Zero_volume_silences_the_receiver(float volume, bool expectedDisabled)
     {
+        // Volume governs audibility only; transmitting is gated by the power switch.
         Assert.Equal(expectedDisabled, RadioReceiveMute.IsReceiveDisabled(volume));
-        Assert.Equal(!expectedDisabled, RadioReceiveMute.CanStartTransmission(volume));
     }
 
     [Fact]

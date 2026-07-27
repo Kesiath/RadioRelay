@@ -16,8 +16,32 @@ namespace RadioRelay.Client
     {
         public PttBindingType? Type { get; set; }
         public int KeyCode { get; set; }
+        // Profiles written before combination support have no modifiers, meaning none.
+        public PttModifiers Modifiers { get; set; } = PttModifiers.None;
         public Guid DeviceGuid { get; set; }
         public int ButtonIndex { get; set; }
+        public string DisplayName { get; set; } = "";
+    }
+
+    /// <summary>
+    /// Stores one hotkey binding; <see cref="Action"/> is a
+    /// <see cref="HotkeyActionCatalog"/> action id.
+    /// </summary>
+    public class ActionBindingSettings
+    {
+        public string Action { get; set; } = "";
+        public PttSlotSettings Binding { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Stores one analog axis assignment for a <see cref="HotkeyActionCatalog"/> action.
+    /// </summary>
+    public class AxisBindingSettings
+    {
+        public string Action { get; set; } = "";
+        public Guid DeviceGuid { get; set; }
+        public JoystickAxis Axis { get; set; }
+        public bool Inverted { get; set; }
         public string DisplayName { get; set; } = "";
     }
 
@@ -38,7 +62,10 @@ namespace RadioRelay.Client
         // Machine-local label; deliberately omitted from operational exports.
         public string LocalName { get; set; } = "";
         public float Frequency { get; set; }
+        // Stores the level the slider carries, which power state then gates.
         public float Volume { get; set; } = 1f;
+        // Older profiles predate the power switch and are treated as switched on.
+        public bool PoweredOn { get; set; } = true;
         public RadioEar Ear { get; set; } = RadioEar.Both;
         public string Passcode { get; set; } = "";
         public int SelectedChannel { get; set; } = 1;
@@ -72,6 +99,9 @@ namespace RadioRelay.Client
         public PttSlotSettings IcpToggle { get; set; } = new();
         public int? IcpX { get; set; }
         public int? IcpY { get; set; }
+        // Hotkey and axis bindings are machine-local and omitted from profile exports.
+        public List<ActionBindingSettings> ActionBindings { get; set; } = new();
+        public List<AxisBindingSettings> AxisBindings { get; set; } = new();
 
         public int InputDeviceIndex { get; set; } = -1;
         public int OutputDeviceIndex { get; set; } = -1;

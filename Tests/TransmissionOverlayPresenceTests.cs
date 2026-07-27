@@ -95,21 +95,34 @@ public class TransmissionOverlayPresenceTests
     }
 
     [Fact]
-    public void Off_radio_suppresses_transmission_ui_but_preserves_user_count()
+    public void Switched_off_radio_suppresses_transmission_ui_but_preserves_user_count()
     {
         var channel = new RadioChannel { Name = "RADIO 1", Frequency = 251.000f, Volume = 1f };
         using var overlay = new TransmissionOverlayForm(new List<RadioChannel> { channel });
         overlay.SetUserCount(channel, 3);
         overlay.ShowTransmission(channel, isLocalTransmit: false, remoteCallsign: "Banshee", localCallsign: "", remoteClientId: "alpha");
 
-        channel.Volume = 0f;
+        channel.IsPoweredOn = false;
         overlay.SuppressChannel(channel);
         overlay.ShowTransmission(channel, isLocalTransmit: false, remoteCallsign: "Viper", localCallsign: "", remoteClientId: "bravo");
 
         Assert.Empty(overlay.GetHeadersForTest(channel));
 
-        channel.Volume = 1f;
+        channel.IsPoweredOn = true;
         overlay.SetEditMode(true);
         Assert.Contains("3 users", overlay.GetHeadersForTest(channel).Single());
+    }
+
+    [Fact]
+    public void A_silent_radio_still_shows_activity_on_the_hud()
+    {
+        // Turning the level down is not the same as switching the radio off.
+        var channel = new RadioChannel { Name = "RADIO 1", Frequency = 251.000f, Volume = 0f };
+        using var overlay = new TransmissionOverlayForm(new List<RadioChannel> { channel });
+
+        overlay.ShowTransmission(channel, isLocalTransmit: false, remoteCallsign: "Banshee", localCallsign: "", remoteClientId: "alpha");
+
+        Assert.Contains("RX", overlay.GetHeadersForTest(channel).Single());
+        Assert.Contains("Banshee", overlay.GetWhoLinesForTest(channel));
     }
 }

@@ -160,7 +160,7 @@ namespace RadioRelay.Client.UI
             string remoteClientId = "",
             long? lifecycleSequence = null)
         {
-            if (channel.Volume <= 0f) return;
+            if (!channel.IsPoweredOn) return;
 
             string who = isLocalTransmit
                 ? (string.IsNullOrWhiteSpace(localCallsign) ? "You" : localCallsign)
@@ -299,7 +299,8 @@ namespace RadioRelay.Client.UI
         private List<ChipBlock> GetBlocksForChannel(RadioChannel ch)
         {
             var blocks = new List<ChipBlock>();
-            if (ch.Volume <= 0f) return blocks;
+            // A silent radio still shows activity; only a switched-off one is hidden.
+            if (!ch.IsPoweredOn) return blocks;
 
             ChipState? chip;
             lock (_lock) { _chips.TryGetValue(ch, out chip); }
