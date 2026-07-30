@@ -41,6 +41,9 @@ namespace RadioRelay.Client.UI
         public static readonly Font MonoFont = new("Consolas", 9f, FontStyle.Regular);
         public static readonly Font ReadoutFont = new("Consolas", 22f, FontStyle.Regular);
         public static readonly Font SmallMonoFont = new("Consolas", 7.75f, FontStyle.Regular);
+        // Monospaced so the always-visible status bar can place coloured runs by
+        // character offset, and bold so it stays legible over game imagery.
+        public static readonly Font StatusOverlayFont = new("Consolas", 11.5f, FontStyle.Bold);
 
         public static GraphicsPath RoundedRect(Rectangle bounds, int radius)
         {

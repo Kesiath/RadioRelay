@@ -22,6 +22,7 @@ The project is written in C# on .NET 8. The client is a Windows Forms applicatio
 - Server password support
 - User presence and per-channel listener counts
 - Transmission overlay / HUD for active TX and RX activity
+- Always-visible status bar listing every radio's channel, frequency, and listener count
 - Control lock mode for preventing accidental radio edits during gameplay
 - Import/export of operational radio settings
 - Server-side admin commands for clients, stats, kicks, bans, and banlist management
@@ -235,6 +236,23 @@ The audio engine applies radio-style filtering and compression to simulate diffe
 The overlay shows active transmit and receive activity. Each radio can have its own HUD color. HUD positions can be customized and are saved with local settings.
 
 Use **Customize HUD** to reposition HUD elements, then finish customization when done.
+
+### Radio status bar
+
+A single always-visible status line summarises every radio at a glance:
+
+```text
+RADIO 1 CH1 251.000 3 u | RADIO 2 CH2 305.000 0 u | RADIO 3 CH1 100.000 1 u
+```
+
+Each entry shows the radio name, its selected channel, its tuned frequency, and how many
+users are on that frequency. The name is drawn in that radio's HUD color, and a
+switched-off radio is dimmed so gaps in coverage are obvious at a glance.
+
+The bar is click-through, so it never intercepts mouse input meant for a game. It stays
+centred at the top of the screen until it is moved: use **Customize HUD** to drag it
+anywhere, and its position is saved with local settings. **Hide Status Bar** /
+**Show Status Bar** toggles it, and that choice is saved too.
 
 ### Control lock
 

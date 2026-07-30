@@ -99,6 +99,12 @@ namespace RadioRelay.Client
         public PttSlotSettings IcpToggle { get; set; } = new();
         public int? IcpX { get; set; }
         public int? IcpY { get; set; }
+        // Status bar placement is machine-local and omitted from profile exports.
+        // Older profiles predate the bar and are treated as showing it.
+        public bool StatusBarEnabled { get; set; } = true;
+        // Null on either axis keeps the bar centred at the top of the screen.
+        public int? StatusBarX { get; set; }
+        public int? StatusBarY { get; set; }
         // Hotkey and axis bindings are machine-local and omitted from profile exports.
         public List<ActionBindingSettings> ActionBindings { get; set; } = new();
         public List<AxisBindingSettings> AxisBindings { get; set; } = new();
