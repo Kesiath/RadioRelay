@@ -121,6 +121,7 @@ namespace RadioRelay.Client
 
         private readonly TransmissionOverlayForm _overlay;
         private readonly IcpOverlayForm _icpOverlay;
+        private readonly RadioStatusOverlayForm _statusOverlay;
         private readonly Guid _identity = Guid.NewGuid();
         private bool _hudEditMode;
         private bool _connectionEstablished;
@@ -153,6 +154,7 @@ namespace RadioRelay.Client
         private readonly ModernSlider _outputClickVolSlider = new() { Minimum = 0, Maximum = 300, Value = 100 };
 
         private readonly ModernButton _hudLayoutButton = new() { Text = "Customize HUD" };
+        private readonly ModernButton _statusBarButton = new() { Text = "Hide Status Bar" };
         private readonly ModernButton _icpBindingButton = new() { Text = "ICP Unbound" };
         private readonly ModernButton _bindingsButton = new() { Text = "Bindings" };
         private readonly ModernButton _controlLockButton = new() { Text = "Lock Controls" };
@@ -202,6 +204,7 @@ namespace RadioRelay.Client
             _hotkeyActions = HotkeyActionCatalog.Build(_channels).ToDictionary(action => action.Id, StringComparer.Ordinal);
             _overlay = new TransmissionOverlayForm(_channels);
             _icpOverlay = new IcpOverlayForm(_channels);
+            _statusOverlay = new RadioStatusOverlayForm(_channels);
 
             Text = ApplicationVersion.DisplayName;
             TitleBar.Title = "RadioRelay";
@@ -930,6 +933,7 @@ namespace RadioRelay.Client
             Button bindingsButton,
             Button controlLockButton,
             Button hudLayoutButton,
+            Button statusBarButton,
             Button exportSettingsButton,
             Button importSettingsButton)
         {
@@ -943,7 +947,7 @@ namespace RadioRelay.Client
                 button.Dock = DockStyle.Fill;
                 button.Margin = new Padding(0, FieldCaptionHeight, 0, 0);
             }
-            foreach (var button in new[] { hudLayoutButton, exportSettingsButton, importSettingsButton })
+            foreach (var button in new[] { hudLayoutButton, statusBarButton, exportSettingsButton, importSettingsButton })
             {
                 button.Height = buttonHeight;
                 button.Dock = DockStyle.Fill;
@@ -957,10 +961,11 @@ namespace RadioRelay.Client
             firstRow.Controls.Add(bindingsButton, 4, 0);
             firstRow.Controls.Add(controlLockButton, 6, 0);
 
-            var secondRow = CreateToolbarRow(3);
+            var secondRow = CreateToolbarRow(4);
             secondRow.Controls.Add(hudLayoutButton, 0, 0);
-            secondRow.Controls.Add(exportSettingsButton, 2, 0);
-            secondRow.Controls.Add(importSettingsButton, 4, 0);
+            secondRow.Controls.Add(statusBarButton, 2, 0);
+            secondRow.Controls.Add(exportSettingsButton, 4, 0);
+            secondRow.Controls.Add(importSettingsButton, 6, 0);
 
             var rows = new TableLayoutPanel
             {
@@ -1324,6 +1329,7 @@ namespace RadioRelay.Client
             StyleButton(_testMicButton);
             _hudLayoutButton.Text = "Customize HUD";
             StyleButton(_hudLayoutButton);
+            StyleButton(_statusBarButton);
             StyleButton(_icpBindingButton);
             StyleButton(_bindingsButton);
             StyleButton(_controlLockButton);
@@ -1405,6 +1411,7 @@ namespace RadioRelay.Client
                 _bindingsButton,
                 _controlLockButton,
                 _hudLayoutButton,
+                _statusBarButton,
                 _exportSettingsButton,
                 _importSettingsButton), 0, 1);
             AddPageRow(toolbar, 10);
@@ -1684,6 +1691,7 @@ namespace RadioRelay.Client
                     FitRadioNameFont(localRow.NameBox);
                     _overlay.Invalidate();
                     _icpOverlay.RefreshRadioNames();
+                    _statusOverlay.RefreshContent();
                 };
 
                 localRow.Freq.ValueChanged += (_, _) =>
@@ -1692,6 +1700,7 @@ namespace RadioRelay.Client
                     localRow.Channel.SetActiveFrequency((float)localRow.Freq.Value);
                     ResubscribeIfConnected();
                     _audioEngine?.OnChannelTuningChanged(localRow.Channel);
+                    _statusOverlay.RefreshContent();
                 };
                 localRow.ChannelBox.SelectedIndexChanged += (_, _) =>
                 {
@@ -1739,6 +1748,7 @@ namespace RadioRelay.Client
                     {
                         localRow.Channel.HudColor = dialog.Color;
                         localRow.ColorButton.BackColor = dialog.Color;
+                        _statusOverlay.RefreshContent();
                         SaveCurrentSettings();
                     }
                 };
@@ -1817,11 +1827,18 @@ namespace RadioRelay.Client
                     _hudEditMode = true;
                     _overlay.SetEditMode(true);
                     _icpOverlay.SetEditMode(true);
+                    _statusOverlay.SetEditMode(true);
                     _hudLayoutButton.Text = "Done HUD";
                 }
             };
+            _statusBarButton.Click += (_, _) =>
+            {
+                SetStatusBarEnabled(!_statusOverlay.OverlayEnabled);
+                SaveCurrentSettings();
+            };
             _overlay.LayoutChanged += SaveCurrentSettings;
             _icpOverlay.LayoutChanged += SaveCurrentSettings;
+            _statusOverlay.LayoutChanged += SaveCurrentSettings;
             _icpOverlay.EscapeRequested += ExitHudCustomizationMode;
             _icpOverlay.ChangeConfirmed += (channel, selectedChannel, volume) =>
             {
@@ -1854,6 +1871,7 @@ namespace RadioRelay.Client
             // Create overlay handles before background callbacks begin.
             _ = _overlay.Handle;
             _ = _icpOverlay.Handle;
+            _ = _statusOverlay.Handle;
         }
 
         private void ExitHudCustomizationMode()
@@ -1862,8 +1880,22 @@ namespace RadioRelay.Client
             _hudEditMode = false;
             _overlay.SetEditMode(false);
             _icpOverlay.SetEditMode(false);
+            _statusOverlay.SetEditMode(false);
             _hudLayoutButton.Text = "Customize HUD";
             SaveCurrentSettings();
+        }
+
+        /// <summary>
+        /// Shows or hides the always-visible radio status bar and reflects the
+        /// state on its toolbar button.
+        /// </summary>
+        private void SetStatusBarEnabled(bool enabled)
+        {
+            _statusOverlay.SetOverlayEnabled(enabled);
+            _statusBarButton.Text = enabled ? "Hide Status Bar" : "Show Status Bar";
+            _statusBarButton.BackColor = enabled ? Theme.TealDim : Theme.FieldBackground;
+            _statusBarButton.ForeColor = Theme.Text;
+            _statusBarButton.Invalidate();
         }
 
         private void OnTransmissionStarted(TransmissionEventArgs e)
@@ -1970,6 +2002,7 @@ namespace RadioRelay.Client
             ResubscribeIfConnected();
             UpdatePowerButton(row);
             UpdateRadioActivity(row.Channel);
+            _statusOverlay.RefreshContent();
         }
 
         private static void UpdatePowerButton(RadioRow row)
@@ -1998,6 +2031,8 @@ namespace RadioRelay.Client
             if (_audioEngine != null) _audioEngine.Callsign = _settings.Callsign;
             _controlLockEnabled = _settings.ControlLockEnabled;
             _icpOverlay.SetSavedPosition(_settings.IcpX, _settings.IcpY);
+            _statusOverlay.SetSavedPosition(_settings.StatusBarX, _settings.StatusBarY);
+            SetStatusBarEnabled(_settings.StatusBarEnabled);
             ApplyControlLock();
 
             if (_settings.PttReleaseDelayMs >= (int)_pttReleaseDelayBox.Minimum &&
@@ -2292,6 +2327,10 @@ namespace RadioRelay.Client
             _settings.IcpToggle = ToSlotSettings(_pttInput.GetIcpToggleBinding());
             _settings.IcpX = _icpOverlay.Left;
             _settings.IcpY = _icpOverlay.Top;
+            _settings.StatusBarEnabled = _statusOverlay.OverlayEnabled;
+            // Leave the position null while auto-placed so the bar stays centred.
+            _settings.StatusBarX = _statusOverlay.SavedPosition?.X;
+            _settings.StatusBarY = _statusOverlay.SavedPosition?.Y;
             // Sort by id so the settings file stays stable between saves.
             _settings.ActionBindings = _pttInput.GetActionBindings()
                 .OrderBy(pair => pair.Key, StringComparer.Ordinal)
@@ -2462,6 +2501,7 @@ namespace RadioRelay.Client
                     row.ApplyingPreset = false;
                 }
                 _overlay.SetUserCount(row.Channel, 0);
+                _statusOverlay.SetUserCount(row.Channel, 0);
                 ApplyRadioPowerState(row);
             }
         }
@@ -2767,6 +2807,7 @@ namespace RadioRelay.Client
             row.UserCountLabel.ForeColor = Theme.MutedText;
             _overlay.SetUserCount(row.Channel, 0);
             _overlay.Invalidate();
+            _statusOverlay.SetUserCount(row.Channel, 0);
             ResubscribeIfConnected();
             _audioEngine?.OnChannelTuningChanged(row.Channel);
             SaveCurrentSettings();
@@ -2956,6 +2997,7 @@ namespace RadioRelay.Client
                 row.UserCountLabel.Text = PresenceDisplay.FormatCount(count);
                 row.UserCountLabel.ForeColor = count > 0 ? Theme.AccentGreen : Theme.MutedText;
                 _overlay.SetUserCount(row.Channel, count);
+                _statusOverlay.SetUserCount(row.Channel, count);
                 var membership = counts.FirstOrDefault(item =>
                     item.Matches(row.Channel.Frequency, row.Channel.SelectedNet.NetIdHash));
                 _membershipToolTip.SetMembership(
@@ -3106,6 +3148,8 @@ namespace RadioRelay.Client
             _overlay.Dispose();
             _icpOverlay.Close();
             _icpOverlay.Dispose();
+            _statusOverlay.Close();
+            _statusOverlay.Dispose();
             _membershipToolTip.Dispose();
             base.OnFormClosed(e);
         }
