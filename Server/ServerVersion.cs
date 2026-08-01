@@ -2,6 +2,6 @@ namespace RadioRelay.Server
 {
     internal static class ServerVersion
     {
-        public const string Current = "1.6.6";
+        public const string Current = "1.6.7";
     }
 }
