@@ -118,6 +118,23 @@ namespace RadioRelay.Client.Radio
             LoadSelectedPreset();
         }
 
+        /// <summary>
+        /// Edits one stored preset without tuning to it. Null fields are left as they
+        /// were. Editing the selected preset also moves the radio's live tuning, so
+        /// the two never disagree.
+        /// </summary>
+        public void ConfigurePreset(int channel, string? name = null, float? frequency = null, string? passcode = null)
+        {
+            var index = Math.Clamp(channel, 1, PresetCount) - 1;
+            var preset = _presets[index];
+
+            if (name != null) preset.Name = name;
+            if (frequency.HasValue) preset.Frequency = NormalizeFrequency(frequency.Value);
+            if (passcode != null) preset.Passcode = passcode;
+
+            if (index == SelectedChannel - 1) LoadSelectedPreset();
+        }
+
         public void SetActiveFrequency(float frequency)
         {
             Frequency = NormalizeFrequency(frequency);

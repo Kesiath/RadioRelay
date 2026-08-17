@@ -24,6 +24,7 @@ The project is written in C# on .NET 8. The client is a Windows Forms applicatio
 - Transmission overlay / HUD for active TX and RX activity
 - Always-visible status bar listing every radio's channel, frequency, and listener count
 - Control lock mode for preventing accidental radio edits during gameplay
+- Optional local WebSocket control API for driving every radio setting from another program
 - Import/export of operational radio settings
 - Server-side admin commands for clients, stats, kicks, bans, and banlist management
 - Persistent server IP bans
@@ -33,7 +34,7 @@ The project is written in C# on .NET 8. The client is a Windows Forms applicatio
 ## Project layout
 
 ```text
-Client/   Windows Forms client, UI, audio engine, PTT input, networking
+Client/   Windows Forms client, UI, audio engine, PTT input, networking, control API
 Server/   UDP relay server and admin console
 Shared/   Shared protocol, audio codec, radio effects, security, diagnostics
 Tests/    xUnit test project
@@ -276,6 +277,57 @@ The export/import feature is designed for operational radio settings, including:
 - Radio passcodes
 
 It intentionally does not have to replace every local preference, such as personal device choices or HUD placement.
+
+## Control API
+
+The client can expose a local WebSocket API so another program — a game integration,
+a Stream Deck plugin, a hardware panel, a script — can drive the radios. Anything the
+radio cards do is available: channel, frequency, passcode, volume, power, ear routing,
+HUD color, presets, and push-to-talk, plus connection, audio, and app settings.
+
+The API is **off by default**. It grants full control of the radios to anything that
+can reach its port, so it is only ever running because it was switched on deliberately.
+
+Switch it on in `%AppData%\RadioRelay\settings.json`:
+
+```json
+{
+  "ControlApi": {
+    "Enabled": true,
+    "Port": 8765,
+    "BindAddress": "127.0.0.1",
+    "Token": ""
+  }
+}
+```
+
+or on the command line, which overrides the saved settings for that run only:
+
+```text
+RadioRelay.exe --api                                      Listen on 127.0.0.1:8765
+RadioRelay.exe --api-port 9100                            Use a different port
+RadioRelay.exe --api-token <token>                        Require a token
+RadioRelay.exe --api-bind 0.0.0.0 --api-token <token>     Listen on the network
+RadioRelay.exe --no-api                                   Force it off for this run
+```
+
+The endpoint is written to the client log when it starts. Loopback needs no token;
+binding beyond it requires one of at least 16 characters, and the client refuses to
+listen without it.
+
+The protocol is JSON text frames, one response per request:
+
+```json
+{ "id": 1, "command": "radio.setFrequency", "params": { "radio": 0, "frequency": 251.000 } }
+```
+
+```json
+{ "type": "response", "id": 1, "command": "radio.setFrequency", "ok": true, "result": { "radio": {} } }
+```
+
+See **[docs/control-api.md](docs/control-api.md)** for the full command and event
+reference, authentication, state objects, worked examples in Python, Node, and C#, and
+troubleshooting.
 
 ## License
 

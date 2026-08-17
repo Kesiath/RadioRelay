@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
 using System.Windows.Forms;
+using RadioRelay.Client.Api;
 using RadioRelay.Client.Diagnostics;
 using RadioRelay.Client.AudioEngineNs;
 using RadioRelay.Client.Input;
@@ -14,7 +15,7 @@ using RadioRelay.Shared.Protocol;
 
 namespace RadioRelay.Client
 {
-    public class MainForm : ModernWindowForm
+    public partial class MainForm : ModernWindowForm
     {
         private class RadioRow
         {
@@ -38,6 +39,8 @@ namespace RadioRelay.Client
             public required Label VolumeValueLabel;
             public required Label EncryptStateLabel;
             public bool ApplyingPreset;
+            // Kept alongside the label so the control API can report the raw count.
+            public int UserCount;
         }
 
         private sealed class DarkInputHost : Panel
@@ -197,9 +200,18 @@ namespace RadioRelay.Client
         private const int ToolbarCardHeight = MainFormLayoutPolicy.OperationsStripHeight;
         private const int LogCardHeight = MainFormLayoutPolicy.LogHeight;
 
-        public MainForm()
+        public MainForm() : this(null)
+        {
+        }
+
+        public MainForm(ClientCommandLineSettings? commandLine)
         {
             _settings = AppSettings.Load();
+            // Command-line switches override the saved API options for this run only.
+            var parsedCommandLine = commandLine ?? ClientCommandLineSettings.Parse(null);
+            _commandLineWarnings = parsedCommandLine.UnknownArguments;
+            // A settings file can carry an explicit null here; fall back to defaults.
+            _controlApiOptions = parsedCommandLine.ApplyTo(_settings.ControlApi ??= new ControlApiOptions());
             _channels = BuildChannelsFromSettings();
             _hotkeyActions = HotkeyActionCatalog.Build(_channels).ToDictionary(action => action.Id, StringComparer.Ordinal);
             _overlay = new TransmissionOverlayForm(_channels);
@@ -1605,6 +1617,9 @@ namespace RadioRelay.Client
             base.OnShown(e);
             ClientDiagnostics.Current?.LogLifecycle(ErrorCodes.ClientFormShown, "main form shown");
             FinalizeFixedWidthLayout();
+            ReportCommandLineWarnings();
+            // Started once the window exists, so early callers never race the handle.
+            StartControlApi();
             if (!_updateCheckStarted)
             {
                 _updateCheckStarted = true;
@@ -1692,6 +1707,7 @@ namespace RadioRelay.Client
                     _overlay.Invalidate();
                     _icpOverlay.RefreshRadioNames();
                     _statusOverlay.RefreshContent();
+                    PublishControlApiRadios();
                 };
 
                 localRow.Freq.ValueChanged += (_, _) =>
@@ -1701,6 +1717,7 @@ namespace RadioRelay.Client
                     ResubscribeIfConnected();
                     _audioEngine?.OnChannelTuningChanged(localRow.Channel);
                     _statusOverlay.RefreshContent();
+                    PublishControlApiRadios();
                 };
                 localRow.ChannelBox.SelectedIndexChanged += (_, _) =>
                 {
@@ -1713,6 +1730,7 @@ namespace RadioRelay.Client
                     localRow.Channel.SetActiveChannelName(localRow.ChannelNameBox.Text);
                     RefreshChannelSelector(localRow);
                     _icpOverlay.RefreshChannelNames();
+                    PublishControlApiRadios();
                 };
                 localRow.Vol.ValueChanged += (_, _) => ApplyRadioVolume(localRow);
                 localRow.Ear.SelectedIndexChanged += (_, _) =>
@@ -1721,6 +1739,7 @@ namespace RadioRelay.Client
                     {
                         localRow.Channel.Ear = ear;
                         _audioEngine?.UpdateChannelEar(localRow.Channel);
+                        PublishControlApiRadios();
                     }
                 };
                 localRow.Passcode.TextChanged += (_, _) =>
@@ -1730,6 +1749,7 @@ namespace RadioRelay.Client
                     UpdateEncryptState(localRow);
                     ResubscribeIfConnected();
                     _audioEngine?.OnChannelTuningChanged(localRow.Channel);
+                    PublishControlApiRadios();
                 };
 
                 localRow.PttPrimaryButton.Click += (_, _) =>
@@ -1746,10 +1766,9 @@ namespace RadioRelay.Client
                     using var dialog = new ColorDialog { Color = localRow.Channel.HudColor, FullOpen = true };
                     if (dialog.ShowDialog(this) == DialogResult.OK)
                     {
-                        localRow.Channel.HudColor = dialog.Color;
-                        localRow.ColorButton.BackColor = dialog.Color;
-                        _statusOverlay.RefreshContent();
+                        ApplyHudColor(localRow, dialog.Color);
                         SaveCurrentSettings();
+                        PublishControlApiRadios();
                     }
                 };
             }
@@ -1929,6 +1948,7 @@ namespace RadioRelay.Client
                 row.StatusBadge.BackColor = Theme.AccentRed;
                 row.Rail.BackColor = Theme.AccentRed;
                 row.StatusBadge.Invalidate();
+                PublishControlApiActivity(channel);
                 return;
             }
 
@@ -1955,6 +1975,7 @@ namespace RadioRelay.Client
                 row.Rail.BackColor = Theme.SoftBorder;
             }
             row.StatusBadge.Invalidate();
+            PublishControlApiActivity(channel);
         }
 
         /// <summary>
@@ -1972,6 +1993,7 @@ namespace RadioRelay.Client
                 row.Vol.Value / 100f);
             row.VolumeValueLabel.Text = $"{row.Vol.Value}%";
             _audioEngine?.UpdateChannelVolume(row.Channel);
+            PublishControlApiRadios();
         }
 
         private void SetRadioPower(RadioRow row, bool poweredOn)
@@ -2003,6 +2025,7 @@ namespace RadioRelay.Client
             UpdatePowerButton(row);
             UpdateRadioActivity(row.Channel);
             _statusOverlay.RefreshContent();
+            PublishControlApiRadios();
         }
 
         private static void UpdatePowerButton(RadioRow row)
@@ -2500,6 +2523,7 @@ namespace RadioRelay.Client
                 {
                     row.ApplyingPreset = false;
                 }
+                row.UserCount = 0;
                 _overlay.SetUserCount(row.Channel, 0);
                 _statusOverlay.SetUserCount(row.Channel, 0);
                 ApplyRadioPowerState(row);
@@ -2803,6 +2827,7 @@ namespace RadioRelay.Client
                 row.ApplyingPreset = false;
             }
 
+            row.UserCount = 0;
             row.UserCountLabel.Text = PresenceDisplay.FormatCount(0);
             row.UserCountLabel.ForeColor = Theme.MutedText;
             _overlay.SetUserCount(row.Channel, 0);
@@ -2811,6 +2836,7 @@ namespace RadioRelay.Client
             ResubscribeIfConnected();
             _audioEngine?.OnChannelTuningChanged(row.Channel);
             SaveCurrentSettings();
+            PublishControlApiRadios();
         }
 
         private void ApplyCapturedBinding(
@@ -2884,6 +2910,7 @@ namespace RadioRelay.Client
                     _statusLabel.Text = "Connecting...";
                     _statusLabel.ForeColor = Theme.AccentOrange;
                     _connectButton.Text = "Disconnect";
+                    SetConnectionStatus("connecting");
                 }
                 catch (Exception ex)
                 {
@@ -2911,6 +2938,7 @@ namespace RadioRelay.Client
                 _statusLabel.Text = "Disconnected";
                 _statusLabel.ForeColor = Theme.AccentRed;
                 _connectButton.Text = "Connect";
+                SetConnectionStatus("disconnected");
                 OnPresenceUpdated(Array.Empty<PresenceChannelCount>());
                 OnTotalUserCountUpdated(0);
                 OnConnectedClientNamesUpdated(Array.Empty<string>());
@@ -2991,9 +3019,13 @@ namespace RadioRelay.Client
         {
             if (InvokeRequired) { PostToUi(() => OnPresenceUpdated(counts)); return; }
 
+            counts ??= Array.Empty<PresenceChannelCount>();
+            _lastPresenceCounts = counts;
+
             foreach (var row in _radioRows)
             {
                 int count = PresenceDisplay.CountFor(row.Channel, counts);
+                row.UserCount = count;
                 row.UserCountLabel.Text = PresenceDisplay.FormatCount(count);
                 row.UserCountLabel.ForeColor = count > 0 ? Theme.AccentGreen : Theme.MutedText;
                 _overlay.SetUserCount(row.Channel, count);
@@ -3005,12 +3037,15 @@ namespace RadioRelay.Client
                     $"{row.Channel.DisplayName} Members",
                     membership.ClientNames);
             }
+
+            PublishControlApiPresence();
         }
 
         private void OnTotalUserCountUpdated(int count)
         {
             if (InvokeRequired) { PostToUi(() => OnTotalUserCountUpdated(count)); return; }
             var safeCount = Math.Max(0, count);
+            _lastTotalUserCount = safeCount;
             _serverUserCountLabel.Text = safeCount == 1 ? "1 user" : $"{safeCount} users";
             _serverUserCountLabel.ForeColor = safeCount > 0 ? Theme.AccentGreen : Theme.MutedText;
         }
@@ -3069,6 +3104,7 @@ namespace RadioRelay.Client
                 _connectionEstablished = true;
                 _statusLabel.Text = "Connected";
                 _statusLabel.ForeColor = Theme.AccentGreen;
+                SetConnectionStatus("connected");
                 if (!wasEstablished)
                 {
                     _audioEngine?.PlayConnectedBeep();
@@ -3086,6 +3122,7 @@ namespace RadioRelay.Client
                 if (hadEstablishedConnection) _audioEngine?.PlayDisconnectedBeep();
                 _statusLabel.Text = "Error";
                 _statusLabel.ForeColor = Theme.AccentRed;
+                SetConnectionStatus("error");
                 OnPresenceUpdated(Array.Empty<PresenceChannelCount>());
                 OnTotalUserCountUpdated(0);
                 OnConnectedClientNamesUpdated(Array.Empty<string>());
@@ -3099,6 +3136,7 @@ namespace RadioRelay.Client
             ClientDiagnostics.Current?.LogLifecycle(ErrorCodes.ClientFormShown, message);
             _logBox.Items.Add($"{DateTime.Now:T}  {message}");
             if (_logBox.Items.Count > 0) _logBox.TopIndex = _logBox.Items.Count - 1;
+            PublishControlApiLog(message);
         }
 
         private void PostToUi(Action action)
@@ -3124,6 +3162,8 @@ namespace RadioRelay.Client
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             ClientDiagnostics.Current?.LogLifecycle(ErrorCodes.ClientFormClosed, "main form closed");
+            // Stopped first so no control command arrives while the client tears down.
+            StopControlApi();
             _updateCheckCancellation.Cancel();
             _updateCheckCancellation.Dispose();
             SaveCurrentSettings();
