@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using RadioRelay.Client.Api;
 using RadioRelay.Client.Diagnostics;
 using RadioRelay.Client.Input;
 using RadioRelay.Client.Radio;
@@ -124,6 +125,10 @@ namespace RadioRelay.Client
         public float InputClickVolume { get; set; } = 1.0f;
         public float TalkOverWarningVolume { get; set; } = 1.0f;
         public float OutputClickVolume { get; set; } = 1.0f;
+
+        // The control API is machine-local and omitted from profile exports; a shared
+        // profile must never switch on a listener on someone else's machine.
+        public ControlApiOptions ControlApi { get; set; } = new();
 
         public List<RadioSettings> Radios { get; set; } = new();
 

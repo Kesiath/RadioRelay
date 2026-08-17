@@ -9,7 +9,7 @@ namespace RadioRelay.Client
     internal static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             var diagnostics = ClientDiagnostics.CreateDefault();
@@ -17,9 +17,11 @@ namespace RadioRelay.Client
             diagnostics.LogLifecycle(ErrorCodes.ClientAppStart, "client app starting");
             RegisterExceptionHandlers(diagnostics);
 
+            var commandLine = ClientCommandLineSettings.Parse(args);
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+            Application.Run(new MainForm(commandLine));
             diagnostics.LogLifecycle(ErrorCodes.ClientAppExit, "client app exiting");
         }
 

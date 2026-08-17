@@ -15,6 +15,8 @@ namespace RadioRelay.Shared.Diagnostics
         public const string ClientSettingsLoadSaveFailure = "RR-SET-0001";
         public const string ClientSettingsImportExportFailure = "RR-SET-0002";
         public const string ClientAudioCallbackFailure = "RR-AUD-0001";
+        public const string ClientControlApiLifecycle = "RR-API-0001";
+        public const string ClientControlApiFailure = "RR-API-0002";
         public const string ServerStart = "RR-SRV-0001";
         public const string ServerStop = "RR-SRV-0002";
         public const string ServerUnhandledException = "RR-SRV-0003";
@@ -35,6 +37,8 @@ namespace RadioRelay.Shared.Diagnostics
             ClientSettingsLoadSaveFailure,
             ClientSettingsImportExportFailure,
             ClientAudioCallbackFailure,
+            ClientControlApiLifecycle,
+            ClientControlApiFailure,
             ServerStart,
             ServerStop,
             ServerUnhandledException,
