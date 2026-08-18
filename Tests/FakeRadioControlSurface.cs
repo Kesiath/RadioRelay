@@ -57,6 +57,7 @@ public sealed class FakeRadioControlSurface : IRadioControlSurface
         App = App,
         Connection = Connection,
         Audio = Audio,
+        Transcription = Transcription,
         Radios = GetRadios()
     };
 
@@ -194,6 +195,10 @@ public sealed class FakeRadioControlSurface : IRadioControlSurface
     }
 
     public AppSnapshot GetApp() => App;
+
+    public TranscriptionSnapshot Transcription { get; set; } = new();
+
+    public TranscriptionSnapshot GetTranscription() => Transcription;
 
     public AppSnapshot ApplyAppUpdate(AppUpdate update)
     {

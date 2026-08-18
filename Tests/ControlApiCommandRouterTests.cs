@@ -29,6 +29,121 @@ public class ControlApiCommandRouterTests
     }
 
     [Fact]
+    public void Transcription_state_is_reported_over_the_api()
+    {
+        var (router, surface, session) = CreateRouter();
+        surface.Transcription = new TranscriptionSnapshot
+        {
+            SubtitlesEnabled = true,
+            ModelInstalled = true,
+            Model = "base.en",
+            ModelDisplayName = "Base (English)",
+            TranscribeReceive = true,
+            TranscribeTransmit = true,
+            Recording = true,
+            RecordingPath = @"C:\logs\comms-2026-08-17_143102.txt",
+            RecordedTransmissions = 37
+        };
+
+        var result = ResultOf(router.Execute(session, Request("transcription.get")));
+
+        Assert.True(result.GetProperty("subtitlesEnabled").GetBoolean());
+        Assert.True(result.GetProperty("recording").GetBoolean());
+        Assert.Equal("base.en", result.GetProperty("model").GetString());
+        Assert.Equal(37, result.GetProperty("recordedTransmissions").GetInt32());
+        Assert.EndsWith("comms-2026-08-17_143102.txt", result.GetProperty("recordingPath").GetString());
+    }
+
+    // A panel needs to distinguish "off" from "still loading the model".
+    [Fact]
+    public void Loading_the_speech_model_is_reported_separately_from_being_on()
+    {
+        var (router, surface, session) = CreateRouter();
+        surface.Transcription = new TranscriptionSnapshot
+        {
+            SubtitlesEnabled = false,
+            SubtitlesStarting = true,
+            ModelInstalled = true
+        };
+
+        var result = ResultOf(router.Execute(session, Request("transcription.get")));
+
+        Assert.False(result.GetProperty("subtitlesEnabled").GetBoolean());
+        Assert.True(result.GetProperty("subtitlesStarting").GetBoolean());
+    }
+
+    [Fact]
+    public void A_missing_speech_model_is_reported_so_a_controller_can_explain_why()
+    {
+        var (router, surface, session) = CreateRouter();
+        surface.Transcription = new TranscriptionSnapshot { ModelInstalled = false, Model = "small.en" };
+
+        var result = ResultOf(router.Execute(session, Request("transcription.get")));
+
+        Assert.False(result.GetProperty("modelInstalled").GetBoolean());
+        Assert.Equal("small.en", result.GetProperty("model").GetString());
+    }
+
+    [Fact]
+    public void Full_state_carries_transcription_alongside_the_radios()
+    {
+        var (router, surface, session) = CreateRouter();
+        surface.Transcription = new TranscriptionSnapshot { SubtitlesEnabled = true, Recording = true };
+
+        var result = ResultOf(router.Execute(session, Request("state.get")));
+
+        var transcription = result.GetProperty("transcription");
+        Assert.True(transcription.GetProperty("subtitlesEnabled").GetBoolean());
+        Assert.True(transcription.GetProperty("recording").GetBoolean());
+    }
+
+    [Fact]
+    public void Not_recording_reports_no_path_rather_than_a_blank_one()
+    {
+        var (router, surface, session) = CreateRouter();
+        surface.Transcription = new TranscriptionSnapshot { Recording = false, RecordingPath = null };
+
+        var result = ResultOf(router.Execute(session, Request("transcription.get")));
+
+        Assert.False(result.GetProperty("recording").GetBoolean());
+        Assert.False(result.TryGetProperty("recordingPath", out _));
+    }
+
+    [Fact]
+    public void Sessions_receive_transcription_events_without_asking()
+    {
+        var session = new ControlApiSessionState();
+
+        Assert.True(session.WantsEvent(ControlApiEventChannels.Transcription));
+        Assert.Contains(ControlApiEventChannels.Transcription, ControlApiEventChannels.All);
+        Assert.True(ControlApiEventChannels.IsKnown("transcription"));
+    }
+
+    [Fact]
+    public void Transcription_events_can_be_unsubscribed_like_any_other_channel()
+    {
+        var (router, _, session) = CreateRouter();
+
+        var response = router.Execute(
+            session, Request("api.unsubscribe", """{"events":["transcription"]}"""));
+
+        Assert.True(response.Ok, response.Error?.Message);
+        Assert.False(session.WantsEvent(ControlApiEventChannels.Transcription));
+        Assert.True(session.WantsEvent(ControlApiEventChannels.Radios));
+    }
+
+    [Fact]
+    public void Hello_advertises_the_transcription_event_channel()
+    {
+        var (router, _, session) = CreateRouter();
+
+        var result = ResultOf(router.Execute(session, Request("api.hello")));
+
+        var events = result.GetProperty("events").EnumerateArray().Select(e => e.GetString()).ToArray();
+        Assert.Contains("transcription", events);
+    }
+
+    [Fact]
     public void Setting_a_frequency_by_radio_index_retunes_the_radio()
     {
         var (router, surface, session) = CreateRouter();

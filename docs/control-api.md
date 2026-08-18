@@ -279,7 +279,7 @@ everything.
 
 | Command | Parameters | Result |
 | --- | --- | --- |
-| `state.get` | — | `app`, `connection`, `audio`, `radios` |
+| `state.get` | — | `app`, `connection`, `audio`, `transcription`, `radios` |
 
 ### Radios
 
@@ -346,6 +346,15 @@ with no matching device is refused rather than falling back to the first one.
 | `app.set` | any of `controlLocked`, `statusBarVisible`, `pttReleaseDelayMs` | App state |
 | `app.saveSettings` | — | `{ "saved": true }` |
 
+### Transcription
+
+| Command | Parameters | Result |
+| --- | --- | --- |
+| `transcription.get` | — | Transcription state |
+
+Read-only. Subtitles and comms recording are switched on from the client, either with the
+toolbar buttons or with the bindable **Subtitles** actions.
+
 ## Event reference
 
 | Event | Stream | Sent when |
@@ -356,6 +365,11 @@ with no matching device is refused rather than falling back to the first one.
 | `presence.changed` | `presence` | The relay reports new listener counts |
 | `connection.changed` | `connection` | The relay connection status changes |
 | `log.message` | `log` | A line is added to the client log |
+| `transcription.changed` | `transcription` | Subtitles or comms recording start or stop |
+
+`transcription.changed` carries the same object as `transcription.get`. It is sent
+immediately rather than coalesced, so a panel lamp follows the button without a delay,
+and identical state is never resent.
 
 `radios.changed` carries the full radio list, not a delta:
 
@@ -482,6 +496,38 @@ descriptions of the bound inputs; bindings are set in the client, not over the A
   "radioCount": 3
 }
 ```
+
+### Transcription
+
+```json
+{
+  "subtitlesEnabled": true,
+  "subtitlesStarting": false,
+  "modelInstalled": true,
+  "model": "base.en",
+  "modelDisplayName": "Base (English)",
+  "transcribeReceive": true,
+  "transcribeTransmit": true,
+  "recording": true,
+  "recordingPath": "C:\\Users\\you\\AppData\\Roaming\\RadioRelay\\transcripts\\comms-2026-08-17_143102.txt",
+  "recordedTransmissions": 37
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `subtitlesEnabled` | The speech engine is running and audio is being transcribed |
+| `subtitlesStarting` | The model is loading; neither on nor off yet |
+| `modelInstalled` | False when the selected model has not been downloaded |
+| `model` / `modelDisplayName` | Selected tier, e.g. `tiny.en`, `base.en`, `small.en` |
+| `transcribeReceive` / `transcribeTransmit` | Which directions are transcribed |
+| `recording` | A comms log is being written |
+| `recordingPath` | Log in progress; absent when not recording |
+| `recordedTransmissions` | Transmissions written to the log in progress |
+
+`subtitlesStarting` exists so a controller can tell "off" from "still loading": the larger
+models take a moment to read from disk, and a lamp that goes straight from off to on would
+look like the button had not registered.
 
 ## Examples
 
@@ -683,6 +729,11 @@ events. There is no locking between them, so the last command wins.
 
 **Radio bindings, HUD placement, and settings import/export are not exposed.** They are
 set up in the client.
+
+**Transcription is reported but not driven.** Subtitles and comms recording are switched
+on from the toolbar or from the bindable **Subtitles** actions, and the API observes the
+result. Transcript text itself is never sent over the API: it stays on the machine that
+produced it.
 
 ## Limits
 

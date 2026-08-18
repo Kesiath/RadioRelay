@@ -6,6 +6,7 @@ using RadioRelay.Client.Api;
 using RadioRelay.Client.Diagnostics;
 using RadioRelay.Client.Input;
 using RadioRelay.Client.Radio;
+using RadioRelay.Client.Transcription;
 using RadioRelay.Shared.Diagnostics;
 
 namespace RadioRelay.Client
@@ -106,6 +107,10 @@ namespace RadioRelay.Client
         // Null on either axis keeps the bar centred at the top of the screen.
         public int? StatusBarX { get; set; }
         public int? StatusBarY { get; set; }
+        // Subtitle placement is machine-local and omitted from profile exports.
+        // Null on either axis keeps the subtitles in the lower third of the screen.
+        public int? SubtitleX { get; set; }
+        public int? SubtitleY { get; set; }
         // Hotkey and axis bindings are machine-local and omitted from profile exports.
         public List<ActionBindingSettings> ActionBindings { get; set; } = new();
         public List<AxisBindingSettings> AxisBindings { get; set; } = new();
@@ -129,6 +134,11 @@ namespace RadioRelay.Client
         // The control API is machine-local and omitted from profile exports; a shared
         // profile must never switch on a listener on someone else's machine.
         public ControlApiOptions ControlApi { get; set; } = new();
+
+        // Transcription is machine-local and omitted from profile exports: the model
+        // is a per-machine download and the CPU cost is a per-machine decision, so a
+        // shared profile must never switch it on for someone else.
+        public TranscriptionOptions Transcription { get; set; } = new();
 
         public List<RadioSettings> Radios { get; set; } = new();
 

@@ -126,6 +126,39 @@ namespace RadioRelay.Client.Api
     }
 
     /// <summary>
+    /// Subtitle and comms-recorder state. Reported so a controlling program can light
+    /// a panel lamp or a Stream Deck key without polling the window.
+    /// </summary>
+    public sealed class TranscriptionSnapshot
+    {
+        /// <summary>True once the engine is running and audio is being transcribed.</summary>
+        public bool SubtitlesEnabled { get; init; }
+
+        /// <summary>True while the speech model is loading, between off and on.</summary>
+        public bool SubtitlesStarting { get; init; }
+
+        /// <summary>False when the selected model has not been downloaded yet.</summary>
+        public bool ModelInstalled { get; init; }
+
+        /// <summary>Selected model tier id, e.g. "base.en".</summary>
+        public string Model { get; init; } = "";
+
+        public string ModelDisplayName { get; init; } = "";
+
+        public bool TranscribeReceive { get; init; }
+        public bool TranscribeTransmit { get; init; }
+
+        /// <summary>True while a comms log is being written.</summary>
+        public bool Recording { get; init; }
+
+        /// <summary>Path of the log in progress, or null when not recording.</summary>
+        public string? RecordingPath { get; init; }
+
+        /// <summary>Transmissions written to the log in progress.</summary>
+        public int RecordedTransmissions { get; init; }
+    }
+
+    /// <summary>
     /// Full client state in one message, returned by <c>state.get</c>.
     /// </summary>
     public sealed class ControlApiSnapshot
@@ -133,6 +166,7 @@ namespace RadioRelay.Client.Api
         public AppSnapshot App { get; init; } = new();
         public ConnectionSnapshot Connection { get; init; } = new();
         public AudioSnapshot Audio { get; init; } = new();
+        public TranscriptionSnapshot Transcription { get; init; } = new();
         public RadioSnapshot[] Radios { get; init; } = Array.Empty<RadioSnapshot>();
     }
 

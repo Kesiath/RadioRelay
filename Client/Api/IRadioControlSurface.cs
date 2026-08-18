@@ -115,6 +115,9 @@ namespace RadioRelay.Client.Api
 
         AppSnapshot ApplyAppUpdate(AppUpdate update);
 
+        /// <summary>Current subtitle and comms-recorder state.</summary>
+        TranscriptionSnapshot GetTranscription();
+
         void SaveSettings();
     }
 }

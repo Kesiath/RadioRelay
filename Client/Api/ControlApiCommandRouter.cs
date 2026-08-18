@@ -136,6 +136,8 @@ namespace RadioRelay.Client.Api
                 "app.set" => _surface.ApplyAppUpdate(ReadAppUpdate(parameters)),
                 "app.savesettings" => SaveSettings(),
 
+                "transcription.get" => _surface.GetTranscription(),
+
                 _ => throw new ControlApiException(
                     ControlApiException.UnknownCommandCode,
                     $"Unknown command '{command}'.")

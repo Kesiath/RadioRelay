@@ -52,7 +52,7 @@ public class CompactFieldLayoutTests
     }
 
     [Fact]
-    public void Toolbar_splits_eight_actions_across_two_rows_without_clipping_labels()
+    public void Toolbar_splits_ten_actions_across_two_rows_without_clipping_labels()
     {
         var delay = new NumericTextBox();
         var icpButton = new ModernButton { Text = "ICP: Key CapsLock" };
@@ -60,13 +60,19 @@ public class CompactFieldLayoutTests
         var lockButton = new ModernButton { Text = "Unlock Controls" };
         var hudButton = new ModernButton { Text = "Customize HUD" };
         var statusBarButton = new ModernButton { Text = "Hide Status Bar" };
+        var subtitlesButton = new ModernButton { Text = "Subtitles Off" };
+        var recordButton = new ModernButton { Text = "Record Off" };
         var exportButton = new ModernButton { Text = "Export Settings" };
         var importButton = new ModernButton { Text = "Import Settings" };
         var method = typeof(MainForm).GetMethod("CreateToolbarRows", BindingFlags.Static | BindingFlags.NonPublic);
         Assert.NotNull(method);
         using var rows = Assert.IsType<TableLayoutPanel>(method!.Invoke(
             null,
-            new object[] { delay, icpButton, bindingsButton, lockButton, hudButton, statusBarButton, exportButton, importButton }));
+            new object[]
+            {
+                delay, icpButton, bindingsButton, lockButton, hudButton,
+                statusBarButton, subtitlesButton, recordButton, exportButton, importButton
+            }));
 
         // The card reserves a section header and vertical padding above these rows.
         rows.Size = new Size(724, MainFormLayoutPolicy.OperationsStripHeight - 44);
@@ -83,19 +89,26 @@ public class CompactFieldLayoutTests
         foreach (var column in new[] { 2, 4, 6 })
             Assert.Equal(SizeType.Percent, firstRow.ColumnStyles[column].SizeType);
 
-        Assert.Equal(7, secondRow.ColumnCount);
-        foreach (var column in new[] { 0, 2, 4, 6 })
+        // Six cells on the lower row: subtitles and comms recording joined the toolbar
+        // without needing a third row, so the operations strip keeps its height.
+        Assert.Equal(11, secondRow.ColumnCount);
+        foreach (var column in new[] { 0, 2, 4, 6, 8, 10 })
             Assert.Equal(SizeType.Percent, secondRow.ColumnStyles[column].SizeType);
 
         // The upper buttons align with the PTT field's caption; the lower ones only need a gap.
         foreach (var button in new[] { icpButton, bindingsButton, lockButton })
             Assert.Equal(16, button.Margin.Top);
-        foreach (var button in new[] { hudButton, statusBarButton, exportButton, importButton })
+        foreach (var button in new[]
+                 {
+                     hudButton, statusBarButton, subtitlesButton,
+                     recordButton, exportButton, importButton
+                 })
             Assert.Equal(8, button.Margin.Top);
 
         var actionButtons = new[]
         {
-            icpButton, bindingsButton, lockButton, hudButton, statusBarButton, exportButton, importButton
+            icpButton, bindingsButton, lockButton, hudButton, statusBarButton,
+            subtitlesButton, recordButton, exportButton, importButton
         };
         foreach (var button in actionButtons)
         {

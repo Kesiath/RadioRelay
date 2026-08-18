@@ -9,6 +9,7 @@ using RadioRelay.Client.AudioEngineNs;
 using RadioRelay.Client.Input;
 using RadioRelay.Client.Networking;
 using RadioRelay.Client.Radio;
+using RadioRelay.Client.Transcription;
 using RadioRelay.Client.UI;
 using RadioRelay.Shared.Diagnostics;
 using RadioRelay.Shared.Protocol;
@@ -125,6 +126,12 @@ namespace RadioRelay.Client
         private readonly TransmissionOverlayForm _overlay;
         private readonly IcpOverlayForm _icpOverlay;
         private readonly RadioStatusOverlayForm _statusOverlay;
+        private readonly TranscriptOverlayForm _transcriptOverlay;
+        private readonly WhisperModelStore _modelStore = new();
+        // Created only when subtitles are switched on, so the feature costs nothing off.
+        private TranscriptionService? _transcription;
+        private CommsRecorder? _commsRecorder;
+        private bool _subtitlesStarting;
         private readonly Guid _identity = Guid.NewGuid();
         private bool _hudEditMode;
         private bool _connectionEstablished;
@@ -158,6 +165,8 @@ namespace RadioRelay.Client
 
         private readonly ModernButton _hudLayoutButton = new() { Text = "Customize HUD" };
         private readonly ModernButton _statusBarButton = new() { Text = "Hide Status Bar" };
+        private readonly ModernButton _subtitlesButton = new() { Text = "Subtitles Off" };
+        private readonly ModernButton _recordButton = new() { Text = "Record Off", Enabled = false };
         private readonly ModernButton _icpBindingButton = new() { Text = "ICP Unbound" };
         private readonly ModernButton _bindingsButton = new() { Text = "Bindings" };
         private readonly ModernButton _controlLockButton = new() { Text = "Lock Controls" };
@@ -217,6 +226,8 @@ namespace RadioRelay.Client
             _overlay = new TransmissionOverlayForm(_channels);
             _icpOverlay = new IcpOverlayForm(_channels);
             _statusOverlay = new RadioStatusOverlayForm(_channels);
+            _transcriptOverlay = new TranscriptOverlayForm();
+            _settings.Transcription ??= new TranscriptionOptions();
 
             Text = ApplicationVersion.DisplayName;
             TitleBar.Title = "RadioRelay";
@@ -938,7 +949,7 @@ namespace RadioRelay.Client
             return row;
         }
 
-        // Two rows keep every label readable now that the toolbar carries seven buttons.
+        // Two rows keep every label readable now that the toolbar carries nine buttons.
         private static TableLayoutPanel CreateToolbarRows(
             NumericTextBox pttReleaseDelayBox,
             Button icpBindingButton,
@@ -946,6 +957,8 @@ namespace RadioRelay.Client
             Button controlLockButton,
             Button hudLayoutButton,
             Button statusBarButton,
+            Button subtitlesButton,
+            Button recordButton,
             Button exportSettingsButton,
             Button importSettingsButton)
         {
@@ -959,7 +972,11 @@ namespace RadioRelay.Client
                 button.Dock = DockStyle.Fill;
                 button.Margin = new Padding(0, FieldCaptionHeight, 0, 0);
             }
-            foreach (var button in new[] { hudLayoutButton, statusBarButton, exportSettingsButton, importSettingsButton })
+            foreach (var button in new[]
+                     {
+                         hudLayoutButton, statusBarButton, subtitlesButton,
+                         recordButton, exportSettingsButton, importSettingsButton
+                     })
             {
                 button.Height = buttonHeight;
                 button.Dock = DockStyle.Fill;
@@ -973,11 +990,16 @@ namespace RadioRelay.Client
             firstRow.Controls.Add(bindingsButton, 4, 0);
             firstRow.Controls.Add(controlLockButton, 6, 0);
 
-            var secondRow = CreateToolbarRow(4);
+            // Six cells rather than a third row: at 760px content width that leaves
+            // ~120px per button, which the short labels fit, and it keeps
+            // MainFormLayoutPolicy.OperationsStripHeight at two rows.
+            var secondRow = CreateToolbarRow(6);
             secondRow.Controls.Add(hudLayoutButton, 0, 0);
             secondRow.Controls.Add(statusBarButton, 2, 0);
-            secondRow.Controls.Add(exportSettingsButton, 4, 0);
-            secondRow.Controls.Add(importSettingsButton, 6, 0);
+            secondRow.Controls.Add(subtitlesButton, 4, 0);
+            secondRow.Controls.Add(recordButton, 6, 0);
+            secondRow.Controls.Add(exportSettingsButton, 8, 0);
+            secondRow.Controls.Add(importSettingsButton, 10, 0);
 
             var rows = new TableLayoutPanel
             {
@@ -1342,6 +1364,8 @@ namespace RadioRelay.Client
             _hudLayoutButton.Text = "Customize HUD";
             StyleButton(_hudLayoutButton);
             StyleButton(_statusBarButton);
+            StyleButton(_subtitlesButton);
+            StyleButton(_recordButton);
             StyleButton(_icpBindingButton);
             StyleButton(_bindingsButton);
             StyleButton(_controlLockButton);
@@ -1424,6 +1448,8 @@ namespace RadioRelay.Client
                 _controlLockButton,
                 _hudLayoutButton,
                 _statusBarButton,
+                _subtitlesButton,
+                _recordButton,
                 _exportSettingsButton,
                 _importSettingsButton), 0, 1);
             AddPageRow(toolbar, 10);
@@ -1847,6 +1873,7 @@ namespace RadioRelay.Client
                     _overlay.SetEditMode(true);
                     _icpOverlay.SetEditMode(true);
                     _statusOverlay.SetEditMode(true);
+                    _transcriptOverlay.SetEditMode(true);
                     _hudLayoutButton.Text = "Done HUD";
                 }
             };
@@ -1855,9 +1882,12 @@ namespace RadioRelay.Client
                 SetStatusBarEnabled(!_statusOverlay.OverlayEnabled);
                 SaveCurrentSettings();
             };
+            _subtitlesButton.Click += (_, _) => ToggleSubtitles();
+            _recordButton.Click += (_, _) => ToggleCommsRecording();
             _overlay.LayoutChanged += SaveCurrentSettings;
             _icpOverlay.LayoutChanged += SaveCurrentSettings;
             _statusOverlay.LayoutChanged += SaveCurrentSettings;
+            _transcriptOverlay.LayoutChanged += SaveCurrentSettings;
             _icpOverlay.EscapeRequested += ExitHudCustomizationMode;
             _icpOverlay.ChangeConfirmed += (channel, selectedChannel, volume) =>
             {
@@ -1891,6 +1921,7 @@ namespace RadioRelay.Client
             _ = _overlay.Handle;
             _ = _icpOverlay.Handle;
             _ = _statusOverlay.Handle;
+            _ = _transcriptOverlay.Handle;
         }
 
         private void ExitHudCustomizationMode()
@@ -1900,6 +1931,7 @@ namespace RadioRelay.Client
             _overlay.SetEditMode(false);
             _icpOverlay.SetEditMode(false);
             _statusOverlay.SetEditMode(false);
+            _transcriptOverlay.SetEditMode(false);
             _hudLayoutButton.Text = "Customize HUD";
             SaveCurrentSettings();
         }
@@ -1915,6 +1947,260 @@ namespace RadioRelay.Client
             _statusBarButton.BackColor = enabled ? Theme.TealDim : Theme.FieldBackground;
             _statusBarButton.ForeColor = Theme.Text;
             _statusBarButton.Invalidate();
+        }
+
+        /// <summary>
+        /// Switches local speech-to-text on or off. Enabling loads the model on a
+        /// background thread, because even a verified model takes a moment to read and
+        /// the UI must not freeze while it does.
+        /// </summary>
+        private void ToggleSubtitles() =>
+            SetSubtitlesEnabled(_transcription == null, allowSetupPrompt: true);
+
+        /// <summary>
+        /// Switches subtitles to an explicit state, so an on/off pair of bindings can be
+        /// pressed repeatedly without flipping the feature back the other way.
+        /// </summary>
+        /// <param name="allowSetupPrompt">
+        /// True from the toolbar button, where opening the model download window is
+        /// expected. False from a hotkey: a modal dialog appearing over a game because
+        /// someone knocked a HOTAS switch would be worse than doing nothing.
+        /// </param>
+        private void SetSubtitlesEnabled(bool enabled, bool allowSetupPrompt)
+        {
+            if (_subtitlesStarting) return;
+            if (enabled == (_transcription != null)) return;
+
+            if (!enabled)
+            {
+                StopSubtitles();
+                _settings.Transcription.Enabled = false;
+                SaveCurrentSettings();
+                return;
+            }
+
+            var options = _settings.Transcription;
+            var validation = options.Validate();
+            if (!validation.IsValid)
+            {
+                LogSafe($"Subtitles: {validation.Error}");
+                return;
+            }
+
+            if (!_modelStore.IsInstalled(validation.Tier))
+            {
+                // No model yet: explain the download rather than failing silently.
+                if (allowSetupPrompt) OpenTranscriptionSetup();
+                else LogSafe("Subtitles need a speech model. Press Subtitles to download one.");
+                return;
+            }
+
+            StartSubtitles(validation, options);
+        }
+
+        private void StartSubtitles(TranscriptionValidation validation, TranscriptionOptions options)
+        {
+            _subtitlesStarting = true;
+            _subtitlesButton.Enabled = false;
+            _subtitlesButton.Text = "Loading…";
+            _subtitlesButton.Invalidate();
+
+            var modelPath = _modelStore.ModelPath(validation.Tier);
+            var nativeDirectory = _modelStore.NativeDirectory;
+            var language = options.Language;
+            var snapshot = options.Clone();
+
+            Task.Run(() =>
+            {
+                try
+                {
+                    var recognizer = WhisperSpeechRecognizer.Load(
+                        modelPath, nativeDirectory, validation, language);
+                    return (Service: new TranscriptionService(recognizer, snapshot), Error: (string?)null);
+                }
+                catch (Exception ex)
+                {
+                    ClientDiagnostics.Current?.LogException(
+                        ErrorCodes.ClientTranscriptionFailure, "speech engine failed to load", ex);
+                    return (Service: (TranscriptionService?)null, Error: ex.Message);
+                }
+            }).ContinueWith(task => PostToUi(() =>
+            {
+                _subtitlesStarting = false;
+                _subtitlesButton.Enabled = true;
+
+                var (service, error) = task.Result;
+                if (service == null)
+                {
+                    // The audio path is untouched, so a failure here costs only the feature.
+                    LogSafe($"Subtitles could not start: {error}");
+                    ApplySubtitleButtonState(false);
+                    return;
+                }
+
+                // The window can close, or teardown can start, while the model loads.
+                if (IsDisposed || _audioEngine == null)
+                {
+                    service.Dispose();
+                    ApplySubtitleButtonState(false);
+                    return;
+                }
+
+                _transcription = service;
+                _transcription.TranscriptReady += OnTranscriptReady;
+                _audioEngine.VoiceTap = _transcription;
+                _transcriptOverlay.SetLineLimits(validation.MaxLines, validation.HoldSeconds);
+                _transcriptOverlay.SetOverlayEnabled(true);
+
+                ApplySubtitleButtonState(true);
+                _settings.Transcription.Enabled = true;
+                SaveCurrentSettings();
+                LogSafe($"Subtitles on ({validation.Tier.DisplayName}, {validation.Threads} threads).");
+            }));
+        }
+
+        private void StopSubtitles()
+        {
+            // Detach first so no further audio enters the pipeline.
+            if (_audioEngine != null) _audioEngine.VoiceTap = null;
+
+            StopCommsRecording(announce: true);
+
+            if (_transcription is { } service)
+            {
+                service.TranscriptReady -= OnTranscriptReady;
+                service.Dispose();
+                _transcription = null;
+            }
+
+            _transcriptOverlay.SetOverlayEnabled(false);
+            _transcriptOverlay.Clear();
+            ApplySubtitleButtonState(false);
+        }
+
+        private void ApplySubtitleButtonState(bool enabled)
+        {
+            _subtitlesButton.Text = enabled ? "Subtitles On" : "Subtitles Off";
+            _subtitlesButton.BackColor = enabled ? Theme.TealDim : Theme.FieldBackground;
+            _subtitlesButton.ForeColor = Theme.Text;
+            _subtitlesButton.Invalidate();
+
+            // Recording has nothing to write without transcripts.
+            _recordButton.Enabled = enabled;
+            if (!enabled) ApplyRecordButtonState(false);
+
+            PublishControlApiTranscription();
+        }
+
+        /// <summary>
+        /// Fans one transcript out to the overlay and, when running, the comms log.
+        /// Called on the transcription worker; both consumers marshal for themselves.
+        /// </summary>
+        private void OnTranscriptReady(TranscriptLine line)
+        {
+            _transcriptOverlay.AddLine(line);
+            _commsRecorder?.Write(line);
+        }
+
+        private void OpenTranscriptionSetup()
+        {
+            using var setup = new TranscriptionSetupForm(_modelStore, _settings.Transcription);
+            setup.ShowDialog(this);
+
+            if (setup.InstalledTierId is not { } tierId) return;
+
+            _settings.Transcription.Model = tierId;
+            SaveCurrentSettings();
+
+            // The model is ready now, so carry on with what the user actually clicked.
+            var validation = _settings.Transcription.Validate();
+            if (validation.IsValid && _modelStore.IsInstalled(validation.Tier))
+                StartSubtitles(validation, _settings.Transcription);
+        }
+
+        /// <summary>
+        /// Starts or stops the comms log. Recording is never persisted as on: it is a
+        /// deliberate per-session act, and resuming it silently would create surprise files.
+        /// </summary>
+        private void ToggleCommsRecording()
+        {
+            if (_transcription == null)
+            {
+                LogSafe("Turn subtitles on before recording comms.");
+                return;
+            }
+
+            if (_commsRecorder != null)
+            {
+                StopCommsRecording(announce: true);
+                return;
+            }
+
+            var directory = string.IsNullOrWhiteSpace(_settings.Transcription.TranscriptsDirectory)
+                ? _modelStore.TranscriptsDirectory
+                : _settings.Transcription.TranscriptsDirectory;
+
+            var recorder = new CommsRecorder();
+            if (!recorder.Start(
+                    directory,
+                    _callsignBox.Text,
+                    ApplicationVersion.Current,
+                    _channels,
+                    out var error))
+            {
+                recorder.Dispose();
+                LogSafe($"Comms log could not be started: {error}");
+                return;
+            }
+
+            _commsRecorder = recorder;
+            ApplyRecordButtonState(true);
+            LogSafe($"Recording comms to {recorder.FilePath}");
+        }
+
+        private void StopCommsRecording(bool announce)
+        {
+            if (_commsRecorder is not { } recorder) return;
+
+            _commsRecorder = null;
+            var path = recorder.Stop();
+            var count = recorder.TransmissionCount;
+            recorder.Dispose();
+
+            ApplyRecordButtonState(false);
+            if (announce && path != null)
+                LogSafe($"Comms log saved ({count} transmissions): {path}");
+        }
+
+        private void ApplyRecordButtonState(bool recording)
+        {
+            _recordButton.Text = recording ? "Recording" : "Record Off";
+            _recordButton.BackColor = recording ? Theme.AmberDim : Theme.FieldBackground;
+            _recordButton.ForeColor = Theme.Text;
+            _recordButton.Invalidate();
+            PublishControlApiTranscription();
+        }
+
+        /// <summary>
+        /// Brings subtitles back if they were on last time. Never loads the model
+        /// synchronously here: this runs during startup, and a missing model must leave
+        /// the app behaving exactly as it did before the feature existed.
+        /// </summary>
+        private void RestoreSubtitlesIfEnabled()
+        {
+            var options = _settings.Transcription;
+            if (options is not { Enabled: true }) return;
+
+            var validation = options.Validate();
+            if (!validation.IsValid || !_modelStore.IsInstalled(validation.Tier))
+            {
+                // Do not nag on every launch; the button still offers the download.
+                options.Enabled = false;
+                ApplySubtitleButtonState(false);
+                return;
+            }
+
+            StartSubtitles(validation, options);
         }
 
         private void OnTransmissionStarted(TransmissionEventArgs e)
@@ -2056,6 +2342,8 @@ namespace RadioRelay.Client
             _icpOverlay.SetSavedPosition(_settings.IcpX, _settings.IcpY);
             _statusOverlay.SetSavedPosition(_settings.StatusBarX, _settings.StatusBarY);
             SetStatusBarEnabled(_settings.StatusBarEnabled);
+            _transcriptOverlay.SetSavedPosition(_settings.SubtitleX, _settings.SubtitleY);
+            RestoreSubtitlesIfEnabled();
             ApplyControlLock();
 
             if (_settings.PttReleaseDelayMs >= (int)_pttReleaseDelayBox.Minimum &&
@@ -2354,6 +2642,9 @@ namespace RadioRelay.Client
             // Leave the position null while auto-placed so the bar stays centred.
             _settings.StatusBarX = _statusOverlay.SavedPosition?.X;
             _settings.StatusBarY = _statusOverlay.SavedPosition?.Y;
+            // Same rule for subtitles: null keeps them in the lower third of the screen.
+            _settings.SubtitleX = _transcriptOverlay.SavedPosition?.X;
+            _settings.SubtitleY = _transcriptOverlay.SavedPosition?.Y;
             // Sort by id so the settings file stays stable between saves.
             _settings.ActionBindings = _pttInput.GetActionBindings()
                 .OrderBy(pair => pair.Key, StringComparer.Ordinal)
@@ -2730,6 +3021,18 @@ namespace RadioRelay.Client
                     break;
                 case HotkeyActionKind.IcpExit:
                     _icpOverlay.PressExit();
+                    break;
+                case HotkeyActionKind.SubtitlesToggle:
+                    SetSubtitlesEnabled(_transcription == null, allowSetupPrompt: false);
+                    break;
+                case HotkeyActionKind.SubtitlesOn:
+                    SetSubtitlesEnabled(true, allowSetupPrompt: false);
+                    break;
+                case HotkeyActionKind.SubtitlesOff:
+                    SetSubtitlesEnabled(false, allowSetupPrompt: false);
+                    break;
+                case HotkeyActionKind.TranscriptRecordToggle:
+                    ToggleCommsRecording();
                     break;
             }
         }
@@ -3182,6 +3485,15 @@ namespace RadioRelay.Client
                 _relayClient = null;
             }
             relayClient?.Dispose();
+
+            // Detach the tap, close the log, then stop the engine, all before the audio
+            // engine goes: no frame may enter a pipeline that is being torn down, and a
+            // half-written comms log would lose the end of the session.
+            if (_audioEngine != null) _audioEngine.VoiceTap = null;
+            StopCommsRecording(announce: false);
+            _transcription?.Dispose();
+            _transcription = null;
+
             _audioEngine?.Dispose();
             _pttInput.Dispose();
             _overlay.Close();
@@ -3190,6 +3502,8 @@ namespace RadioRelay.Client
             _icpOverlay.Dispose();
             _statusOverlay.Close();
             _statusOverlay.Dispose();
+            _transcriptOverlay.Close();
+            _transcriptOverlay.Dispose();
             _membershipToolTip.Dispose();
             base.OnFormClosed(e);
         }

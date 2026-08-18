@@ -23,6 +23,8 @@ The project is written in C# on .NET 8. The client is a Windows Forms applicatio
 - User presence and per-channel listener counts
 - Transmission overlay / HUD for active TX and RX activity
 - Always-visible status bar listing every radio's channel, frequency, and listener count
+- Live subtitles: on-device speech-to-text of incoming traffic and your own transmissions
+- Comms recorder writing a timestamped text log of a session's radio traffic
 - Control lock mode for preventing accidental radio edits during gameplay
 - Optional local WebSocket control API for driving every radio setting from another program
 - Import/export of operational radio settings
@@ -34,7 +36,7 @@ The project is written in C# on .NET 8. The client is a Windows Forms applicatio
 ## Project layout
 
 ```text
-Client/   Windows Forms client, UI, audio engine, PTT input, networking, control API
+Client/   Windows Forms client, UI, audio engine, PTT input, networking, control API, transcription
 Server/   UDP relay server and admin console
 Shared/   Shared protocol, audio codec, radio effects, security, diagnostics
 Tests/    xUnit test project
@@ -176,6 +178,9 @@ place, assignable to keyboard keys, mouse side buttons, or joystick/HOTAS button
 - Each radio's receive volume, as separate up and down steps of 5%
 - Each radio's receive volume as an **analog axis** (see below)
 - Each ICP panel button: the three radio selectors, the nine keypad keys, ENTER, and EXIT
+- **Subtitles**, as **toggle**, **on**, and **off** actions, plus **RECORD COMMS** to
+  start and stop a comms log. On and off suit a two-position HOTAS switch, which has to
+  end up in a known state however many times it is flipped; toggle suits a spare key.
 
 Click a slot, then press the input to bind it. Pressing Escape while a slot is
 listening clears that binding instead. Slots sharing one input with another action are
@@ -255,6 +260,88 @@ centred at the top of the screen until it is moved: use **Customize HUD** to dra
 anywhere, and its position is saved with local settings. **Hide Status Bar** /
 **Show Status Bar** toggles it, and that choice is saved too.
 
+### Subtitles
+
+Subtitles transcribe radio traffic and show it on screen, so a call you were too busy to
+catch is still readable a moment later:
+
+```text
+VIPER 1-1: Contact, two bandits, bullseye 270 for 40.
+> YOU:     Copy, engaging.
+TOWER:     Cleared for takeoff runway two seven.
+```
+
+Each line is prefixed with the speaker's callsign, coloured by the radio the traffic
+arrived on, and fades out after a few seconds. Your own transmissions are marked with
+`>`. Like the other overlays it is click-through, positioned with **Customize HUD**, and
+its placement is saved with local settings.
+
+**Transcription runs entirely on this machine.** No audio and no text is sent anywhere,
+there is no account and no API key, and it works offline once the model is downloaded.
+
+Text appears when the sender unkeys rather than word-by-word while they speak. Radio
+traffic is short bursts, so in practice a line lands about half a second to a second and a
+half after someone stops talking, and waiting for the full transmission is both far more
+accurate and far cheaper on CPU. The speaker's callsign appears immediately with a `…`
+placeholder, so you always know who is talking before the words arrive.
+
+#### Setting it up
+
+Press **Subtitles Off** in the Controls strip. The first time, a setup window offers a
+speech model to download into `%AppData%\RadioRelay\models\`:
+
+| Model | Size | Notes |
+|---|---|---|
+| Tiny (English) | 75 MB | Fastest, lowest CPU. Struggles with callsigns and heavy accents. |
+| **Base (English)** | **141 MB** | **Recommended.** Good accuracy at a modest CPU cost. |
+| Small (English) | 465 MB | Best accuracy, noticeably heavier. |
+
+Downloads resume if interrupted and are checksum-verified before use, so a truncated or
+corrupted file is never loaded. If you already have a `ggml-*.bin` file, **Use Existing
+File…** imports it instead, which is handy on a machine with no internet access.
+
+Transcription only runs while someone is actually talking, so it costs nothing when the
+net is quiet. During a transmission it will use up to a few CPU cores for a fraction of a
+second. If that is noticeable in a game, drop to the Tiny model.
+
+Subtitle settings are local to the machine and are deliberately left out of exported
+profiles: the model is a per-machine download and the CPU cost is a per-machine decision.
+
+### Comms recorder
+
+With subtitles on, **Record Off** starts a comms log for the session and writes it to
+`%AppData%\RadioRelay\transcripts\`:
+
+```text
+=== RadioRelay comms log — 2026-08-17 14:31:02 ===
+=== Callsign: VIPER 1-2 | RadioRelay 1.6.7 ===
+=== RADIO 1 251.000 | RADIO 2 305.000 | RADIO 3 100.000 ===
+
+[14:32:05] RADIO 1  251.000   VIPER 1-1  : Contact, two bandits,
+                                           bullseye 270 for 40.
+[14:32:11] RADIO 1  251.000   > YOU      : Copy, engaging.
+[14:32:19] RADIO 2  305.000   TOWER      : Cleared for takeoff
+                                           runway two seven.
+
+=== Session ended 14:58:44 — 37 transmissions ===
+```
+
+Each recording is its own timestamped file, so one sortie is one file and nothing grows
+without limit. Lines are written as they happen, so a crash keeps everything up to that
+moment. **Open Comms Logs** in the subtitles window opens the folder.
+
+Recording never starts on its own — it is always a deliberate choice, and it stops when
+subtitles are switched off or the client closes. It can be bound to a key or a HOTAS
+button as **Subtitles → RECORD COMMS** in the keybindings window, which is easier than
+alt-tabbing before a sortie.
+
+Both subtitles and recording report their state over the [control API](docs/control-api.md)
+via `transcription.get` and the `transcription.changed` event, so an external panel or
+Stream Deck can show whether they are running. Transcript text is never sent over the API.
+
+Comms logs are plain text records of what people said, kept until you delete them, and
+they are never touched by profile export.
+
 ### Control lock
 
 Control lock prevents accidental changes to radio controls while the app is in use. This is useful once the correct frequencies, passcodes, and PTT bindings are configured.
@@ -276,7 +363,7 @@ The export/import feature is designed for operational radio settings, including:
 - Frequencies
 - Radio passcodes
 
-It intentionally does not have to replace every local preference, such as personal device choices or HUD placement.
+It intentionally does not have to replace every local preference, such as personal device choices, HUD placement, or subtitle and comms-log settings.
 
 ## Control API
 

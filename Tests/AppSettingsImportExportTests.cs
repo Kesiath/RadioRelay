@@ -20,6 +20,64 @@ public class AppSettingsImportExportTests
         Assert.True(File.Exists(selectedPath));
     }
 
+    // Transcription is machine-local: the model is a per-machine download and the CPU
+    // cost is a per-machine decision, so a shared profile must never switch it on for
+    // someone else or point them at a path that does not exist on their machine.
+    [Fact]
+    public void Exported_profiles_carry_no_transcription_settings()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "RadioRelayTranscriptionExportTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var settings = new AppSettings
+        {
+            SubtitleX = 400,
+            SubtitleY = 900
+        };
+        settings.Transcription.Enabled = true;
+        settings.Transcription.Model = "small.en";
+        settings.Transcription.TranscriptsDirectory = @"D:\squadron\logs";
+
+        var json = File.ReadAllText(settings.ExportToDirectory(dir));
+
+        Assert.DoesNotContain("Transcription", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("small.en", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("squadron", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Subtitle", json, StringComparison.OrdinalIgnoreCase);
+
+        Directory.Delete(dir, recursive: true);
+    }
+
+    [Fact]
+    public void Transcription_settings_survive_a_local_settings_round_trip()
+    {
+        var settings = new AppSettings { SubtitleX = 400, SubtitleY = 900 };
+        settings.Transcription.Enabled = true;
+        settings.Transcription.Model = "small.en";
+        settings.Transcription.MaxLines = 6;
+        settings.Transcription.TranscribeTransmit = false;
+
+        var restored = JsonSerializer.Deserialize<AppSettings>(
+            JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }))!;
+
+        Assert.True(restored.Transcription.Enabled);
+        Assert.Equal("small.en", restored.Transcription.Model);
+        Assert.Equal(6, restored.Transcription.MaxLines);
+        Assert.False(restored.Transcription.TranscribeTransmit);
+        Assert.Equal(400, restored.SubtitleX);
+        Assert.Equal(900, restored.SubtitleY);
+    }
+
+    // Profiles written before subtitles existed have no Transcription section at all.
+    [Fact]
+    public void Settings_written_before_subtitles_existed_still_load()
+    {
+        var restored = JsonSerializer.Deserialize<AppSettings>("""{"ServerIp":"10.0.0.5"}""")!;
+
+        Assert.NotNull(restored.Transcription);
+        Assert.False(restored.Transcription.Enabled);
+        Assert.Null(restored.SubtitleX);
+    }
+
     [Fact]
     public void ExportToDirectory_writes_only_operational_drop_in_settings()
     {

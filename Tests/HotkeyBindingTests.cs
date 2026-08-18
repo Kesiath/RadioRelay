@@ -60,7 +60,108 @@ public class HotkeyBindingTests
             .Distinct()
             .ToArray();
 
-        Assert.Equal(["RADIO 1", "RADIO 2", "RADIO 3", HotkeyActionCatalog.IcpGroup], groups);
+        Assert.Equal(
+            [
+                "RADIO 1", "RADIO 2", "RADIO 3",
+                HotkeyActionCatalog.IcpGroup, HotkeyActionCatalog.SubtitlesGroup
+            ],
+            groups);
+    }
+
+    // Toggle plus explicit on and off, matching the radio power switch: a toggle suits
+    // a spare key, while on and off suit a two-position HOTAS switch that has to end up
+    // in a known state regardless of how many times it is flipped.
+    [Fact]
+    public void Subtitles_can_be_bound_as_toggle_on_and_off()
+    {
+        var actions = HotkeyActionCatalog.Build(ThreeRadios());
+
+        Assert.Single(actions.Where(a => a.Kind == HotkeyActionKind.SubtitlesToggle));
+        Assert.Single(actions.Where(a => a.Kind == HotkeyActionKind.SubtitlesOn));
+        Assert.Single(actions.Where(a => a.Kind == HotkeyActionKind.SubtitlesOff));
+        Assert.Single(actions.Where(a => a.Kind == HotkeyActionKind.TranscriptRecordToggle));
+    }
+
+    [Fact]
+    public void Subtitle_actions_share_one_group_and_have_distinct_ids()
+    {
+        var subtitleActions = HotkeyActionCatalog.Build(ThreeRadios())
+            .Where(a => a.Group == HotkeyActionCatalog.SubtitlesGroup)
+            .ToArray();
+
+        Assert.Equal(4, subtitleActions.Length);
+        Assert.Equal(
+            subtitleActions.Length,
+            subtitleActions.Select(a => a.Id).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(subtitleActions, a => Assert.False(string.IsNullOrWhiteSpace(a.DisplayName)));
+    }
+
+    // Ids are persisted in settings, so changing one silently drops a user's binding.
+    [Fact]
+    public void Subtitle_action_ids_are_stable()
+    {
+        var ids = HotkeyActionCatalog.Build(ThreeRadios())
+            .Where(a => a.Group == HotkeyActionCatalog.SubtitlesGroup)
+            .Select(a => a.Id)
+            .ToArray();
+
+        Assert.Equal(
+            new[] { "subtitles.toggle", "subtitles.on", "subtitles.off", "transcript.record" },
+            ids);
+    }
+
+    [Fact]
+    public void Subtitle_actions_are_momentary_hotkeys_rather_than_ptt_or_axes()
+    {
+        var subtitleActions = HotkeyActionCatalog.Build(ThreeRadios())
+            .Where(a => a.Group == HotkeyActionCatalog.SubtitlesGroup);
+
+        Assert.All(subtitleActions, a =>
+        {
+            Assert.True(a.IsHotkey);
+            Assert.False(a.IsPtt);
+            Assert.False(a.IsAxis);
+        });
+    }
+
+    [Fact]
+    public void A_subtitle_action_can_be_bound_and_fires_once_per_press()
+    {
+        using var input = new PttInputManager();
+        var triggered = new List<string>();
+        input.ActionTriggered += id => triggered.Add(id);
+        input.SetActionBinding(
+            HotkeyActionCatalog.SubtitlesOnId,
+            new PttBinding { Type = PttBindingType.Keyboard, KeyCode = (int)Keys.F10 });
+
+        input.HandleRawInputForTest(PttBindingType.Keyboard, Guid.Empty, (int)Keys.F10, pressed: true);
+        input.HandleRawInputForTest(PttBindingType.Keyboard, Guid.Empty, (int)Keys.F10, pressed: true);
+        input.HandleRawInputForTest(PttBindingType.Keyboard, Guid.Empty, (int)Keys.F10, pressed: false);
+        input.HandleRawInputForTest(PttBindingType.Keyboard, Guid.Empty, (int)Keys.F10, pressed: true);
+
+        Assert.Equal([HotkeyActionCatalog.SubtitlesOnId, HotkeyActionCatalog.SubtitlesOnId], triggered);
+    }
+
+    // A two-position HOTAS switch sends on and off from different physical positions.
+    [Fact]
+    public void Subtitles_on_and_off_can_be_bound_to_different_inputs()
+    {
+        using var input = new PttInputManager();
+        var triggered = new List<string>();
+        input.ActionTriggered += id => triggered.Add(id);
+        input.SetActionBinding(
+            HotkeyActionCatalog.SubtitlesOnId,
+            new PttBinding { Type = PttBindingType.Keyboard, KeyCode = (int)Keys.F10 });
+        input.SetActionBinding(
+            HotkeyActionCatalog.SubtitlesOffId,
+            new PttBinding { Type = PttBindingType.Keyboard, KeyCode = (int)Keys.F11 });
+
+        input.HandleRawInputForTest(PttBindingType.Keyboard, Guid.Empty, (int)Keys.F10, pressed: true);
+        input.HandleRawInputForTest(PttBindingType.Keyboard, Guid.Empty, (int)Keys.F11, pressed: true);
+
+        Assert.Equal(
+            [HotkeyActionCatalog.SubtitlesOnId, HotkeyActionCatalog.SubtitlesOffId],
+            triggered);
     }
 
     [Fact]

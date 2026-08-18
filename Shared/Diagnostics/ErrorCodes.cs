@@ -17,6 +17,10 @@ namespace RadioRelay.Shared.Diagnostics
         public const string ClientAudioCallbackFailure = "RR-AUD-0001";
         public const string ClientControlApiLifecycle = "RR-API-0001";
         public const string ClientControlApiFailure = "RR-API-0002";
+        public const string ClientTranscriptionLifecycle = "RR-STT-0001";
+        public const string ClientTranscriptionFailure = "RR-STT-0002";
+        public const string ClientTranscriptionModelFailure = "RR-STT-0003";
+        public const string ClientTranscriptRecordingFailure = "RR-STT-0004";
         public const string ServerStart = "RR-SRV-0001";
         public const string ServerStop = "RR-SRV-0002";
         public const string ServerUnhandledException = "RR-SRV-0003";
@@ -39,6 +43,10 @@ namespace RadioRelay.Shared.Diagnostics
             ClientAudioCallbackFailure,
             ClientControlApiLifecycle,
             ClientControlApiFailure,
+            ClientTranscriptionLifecycle,
+            ClientTranscriptionFailure,
+            ClientTranscriptionModelFailure,
+            ClientTranscriptRecordingFailure,
             ServerStart,
             ServerStop,
             ServerUnhandledException,

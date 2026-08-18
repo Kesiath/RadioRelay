@@ -7,6 +7,7 @@ using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using RadioRelay.Client.Networking;
 using RadioRelay.Client.Radio;
+using RadioRelay.Client.Transcription;
 using RadioRelay.Shared.Audio;
 using RadioRelay.Shared.Protocol;
 using RadioRelay.Shared.Security;
@@ -265,6 +266,25 @@ namespace RadioRelay.Client.AudioEngineNs
         /// </summary>
         public event EventHandler<TransmissionEventArgs>? TransmissionStarted;
         public event EventHandler<TransmissionEventArgs>? TransmissionEnded;
+
+        /// <summary>
+        /// Optional sink for decoded speech, used by transcription. Null switches the
+        /// feature off completely: the tap costs one null check per frame.
+        /// <para>
+        /// A property rather than an event on purpose. Events allocate an EventArgs per
+        /// raise and walk an invocation list, which is the wrong shape at 50 Hz across
+        /// three channels. Implementations are called on the audio timer thread while
+        /// <c>_stateLock</c> is held and must copy and return, never block.
+        /// </para>
+        /// </summary>
+        public IVoiceTap? VoiceTap { get; set; }
+
+        /// <summary>
+        /// Stream key for this client's own microphone. Carries no radio: the mic feed
+        /// is the same on every keyed radio, so one key-down is one utterance.
+        /// </summary>
+        private static readonly VoiceStreamId LocalVoiceStream =
+            new(TranscriptSource.LocalTx, null, "");
 
         public AudioEngine(
             List<RadioChannel> channels,
@@ -748,6 +768,9 @@ namespace RadioRelay.Client.AudioEngineNs
                 {
                     _applicationAmbience.ResetTransmissionBuffer();
                     _passthroughProcessor.BeginTransmission();
+                    // One utterance for the whole key-down, no matter how many radios
+                    // are keyed: the microphone feed is identical across all of them.
+                    VoiceTap?.OnUtteranceStart(LocalVoiceStream, Callsign);
                 }
                 state.IsActive = true;
                 BeginTransmitEpochLocked(channel, state);
@@ -767,6 +790,8 @@ namespace RadioRelay.Client.AudioEngineNs
                     QueuePassthroughPcm(_passthroughProcessor.EndTransmission());
                     _passthroughProcessor.Reset();
                     _passthroughOutputConverter.Reset();
+                    // Only once the last keyed radio releases, matching the start above.
+                    VoiceTap?.OnUtteranceEnd(LocalVoiceStream);
                 }
             }
 
@@ -1092,6 +1117,17 @@ namespace RadioRelay.Client.AudioEngineNs
                 float[] ambienceSamples = hasActiveTransmission
                     ? _applicationAmbience.ReadSamples(sampleCount)
                     : Array.Empty<float>();
+
+                // Tapped once per capture block rather than inside the per-radio loop:
+                // this is the raw microphone, identical on every keyed radio, so keying
+                // three of them must still produce one transcript line and not three.
+                // Pre-gain and pre-DSP, matching the clean signal the receive tap sees.
+                if (hasActiveTransmission && VoiceTap is { } micTap)
+                {
+                    var micFrame = new short[sampleCount];
+                    Buffer.BlockCopy(capturedPcm, 0, micFrame, 0, sampleCount * sizeof(short));
+                    micTap.OnFrame(LocalVoiceStream, micFrame, sampleCount);
+                }
 
                 foreach (var kvp in _txState)
                 {
@@ -1997,6 +2033,9 @@ namespace RadioRelay.Client.AudioEngineNs
 
         private void TickJitterBuffers()
         {
+            // Read once: a mid-tick null-out must not tear the start/frame/end sequence.
+            var tap = VoiceTap;
+
             lock (_stateLock)
             {
                 foreach (var ch in Channels)
@@ -2027,6 +2066,15 @@ namespace RadioRelay.Client.AudioEngineNs
                             ch.IsIntercom,
                             rxState.PendingTransmissionAudioSeed);
                         StartRemoteReceiveHud(ch, rxState, rxState.PendingRemoteClientId, rxState.PendingRemoteCallsign);
+                        // Keyed by the active id, the same field the frame and end calls
+                        // use, so a queued handoff rewriting PendingRemoteClientId mid
+                        // transmission cannot split one utterance across two streams.
+                        // The callsign is captured here because by the final frame the
+                        // pending fields may already describe the next transmission.
+                        tap?.OnUtteranceStart(
+                            new VoiceStreamId(
+                                TranscriptSource.RemoteRx, ch, rxState.ActiveAudibleTransmissionHudId),
+                            rxState.PendingRemoteCallsign);
                         var startClick = RenderFilteredReceiveCue(
                             ch,
                             rxState,
@@ -2037,6 +2085,16 @@ namespace RadioRelay.Client.AudioEngineNs
 
                     if (rxState.IsReceivingActive)
                     {
+                        // Tapped before the receive DSP, so transcription sees the clean
+                        // decoded stream rather than the deliberately degraded signal the
+                        // user hears. Pcm is null on a malformed or aborted frame.
+                        if (result.Pcm != null)
+                            tap?.OnFrame(
+                                new VoiceStreamId(
+                                    TranscriptSource.RemoteRx, ch, rxState.ActiveAudibleTransmissionHudId),
+                                result.Pcm,
+                                result.Pcm.Length);
+
                         var profile = GetRxProfile(ch, rxState);
                         var frame = RadioReceiveFrameProcessor.Process(
                             result.Pcm,
@@ -2053,6 +2111,12 @@ namespace RadioRelay.Client.AudioEngineNs
                     // Queue the end cue after the final decoded frame.
                     if (result.IsLastFrame)
                     {
+                        // First in the block: ActivatePendingReceiveHandoff below can
+                        // start the next transmission on this channel within the same
+                        // tick and rewrite the id this utterance is keyed by.
+                        tap?.OnUtteranceEnd(new VoiceStreamId(
+                            TranscriptSource.RemoteRx, ch, rxState.ActiveAudibleTransmissionHudId));
+
                         bool hadActiveReceivePlayout = rxState.IsReceivingActive;
                         rxState.IsReceivingActive = false;
                         rxState.IsAudibleTransmissionTerminalPending = false;

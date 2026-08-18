@@ -21,7 +21,11 @@ namespace RadioRelay.Client.Input
         IcpRadioSelect,
         IcpChannelSelect,
         IcpEnter,
-        IcpExit
+        IcpExit,
+        SubtitlesToggle,
+        SubtitlesOn,
+        SubtitlesOff,
+        TranscriptRecordToggle
     }
 
     /// <summary>
@@ -68,6 +72,12 @@ namespace RadioRelay.Client.Input
         public const string IcpGroup = "ICP panel";
         public const string IcpEnterId = "icp.enter";
         public const string IcpExitId = "icp.exit";
+
+        public const string SubtitlesGroup = "Subtitles";
+        public const string SubtitlesToggleId = "subtitles.toggle";
+        public const string SubtitlesOnId = "subtitles.on";
+        public const string SubtitlesOffId = "subtitles.off";
+        public const string TranscriptRecordToggleId = "transcript.record";
 
         public static string RadioPttId(int radioIndex, PttSlot slot) =>
             $"radio.{radioIndex}.ptt.{(slot == PttSlot.Primary ? "a" : "b")}";
@@ -211,6 +221,40 @@ namespace RadioRelay.Client.Input
                 Kind = HotkeyActionKind.IcpExit,
                 Group = IcpGroup,
                 DisplayName = "EXIT"
+            });
+
+            // Bindable because switching subtitles on, or starting a recording before a
+            // sortie, is exactly the kind of thing nobody wants to alt-tab out of a game
+            // to do. Toggle plus explicit on and off, matching the radio power switch:
+            // a toggle suits a spare key, while on and off suit a two-position HOTAS
+            // switch that has to end up in a known state.
+            actions.Add(new HotkeyAction
+            {
+                Id = SubtitlesToggleId,
+                Kind = HotkeyActionKind.SubtitlesToggle,
+                Group = SubtitlesGroup,
+                DisplayName = "SUBTITLES TOGGLE"
+            });
+            actions.Add(new HotkeyAction
+            {
+                Id = SubtitlesOnId,
+                Kind = HotkeyActionKind.SubtitlesOn,
+                Group = SubtitlesGroup,
+                DisplayName = "SUBTITLES ON"
+            });
+            actions.Add(new HotkeyAction
+            {
+                Id = SubtitlesOffId,
+                Kind = HotkeyActionKind.SubtitlesOff,
+                Group = SubtitlesGroup,
+                DisplayName = "SUBTITLES OFF"
+            });
+            actions.Add(new HotkeyAction
+            {
+                Id = TranscriptRecordToggleId,
+                Kind = HotkeyActionKind.TranscriptRecordToggle,
+                Group = SubtitlesGroup,
+                DisplayName = "RECORD COMMS"
             });
 
             return actions;

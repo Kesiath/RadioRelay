@@ -44,6 +44,10 @@ namespace RadioRelay.Client.UI
         // Monospaced so the always-visible status bar can place coloured runs by
         // character offset, and bold so it stays legible over game imagery.
         public static readonly Font StatusOverlayFont = new("Consolas", 11.5f, FontStyle.Bold);
+        // Proportional, unlike the status bar: subtitles wrap, so the character-offset
+        // trick that needs a monospaced face does not apply and readability wins.
+        public static readonly Font SubtitleFont = new("Segoe UI", 12f, FontStyle.Regular);
+        public static readonly Font SubtitleSpeakerFont = new("Segoe UI", 12f, FontStyle.Bold);
 
         public static GraphicsPath RoundedRect(Rectangle bounds, int radius)
         {

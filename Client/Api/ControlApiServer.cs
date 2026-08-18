@@ -244,6 +244,16 @@ namespace RadioRelay.Client.Api
             Broadcast(ControlApiEventChannels.Log, "log.message", new { message });
         }
 
+        /// <summary>
+        /// Announces a subtitle or comms-recorder state change. Sent immediately rather
+        /// than coalesced like radio state: these change a handful of times a session,
+        /// and a panel lamp should follow the button without a delay.
+        /// </summary>
+        public void PublishTranscription(TranscriptionSnapshot transcription)
+        {
+            Broadcast(ControlApiEventChannels.Transcription, "transcription.changed", transcription);
+        }
+
         private void FlushRadioState()
         {
             if (!IsRunning) return;

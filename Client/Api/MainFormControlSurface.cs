@@ -7,6 +7,7 @@ using RadioRelay.Client.AudioEngineNs;
 using RadioRelay.Client.Diagnostics;
 using RadioRelay.Client.Input;
 using RadioRelay.Client.Radio;
+using RadioRelay.Client.Transcription;
 using RadioRelay.Client.UI;
 using RadioRelay.Shared.Diagnostics;
 using RadioRelay.Shared.Protocol;
@@ -150,6 +151,52 @@ namespace RadioRelay.Client
         }
 
         private void PublishControlApiConnection() => _controlApi?.PublishConnection(BuildConnectionSnapshot());
+
+        /// <summary>Last announced transcription state, so identical events are not resent.</summary>
+        private string _lastPublishedTranscription = "";
+
+        /// <summary>
+        /// Announces subtitle and comms-recorder state. Called from the same places that
+        /// update the two toolbar buttons, so the API never disagrees with the UI.
+        /// <para>
+        /// Switching subtitles off touches both buttons and so reaches this twice;
+        /// de-duplicating here keeps that an implementation detail rather than
+        /// something every call site has to be careful about. Mirrors the identical-JSON
+        /// check the server already applies to radio state.
+        /// </para>
+        /// </summary>
+        private void PublishControlApiTranscription()
+        {
+            var server = _controlApi;
+            if (server == null) return;
+
+            var snapshot = BuildTranscriptionSnapshot();
+            var json = ControlApiJson.Serialize(snapshot);
+            if (json == _lastPublishedTranscription) return;
+
+            _lastPublishedTranscription = json;
+            server.PublishTranscription(snapshot);
+        }
+
+        private TranscriptionSnapshot BuildTranscriptionSnapshot()
+        {
+            var options = _settings.Transcription ?? new TranscriptionOptions();
+            var tier = WhisperModelCatalog.Resolve(options.Model);
+
+            return new TranscriptionSnapshot
+            {
+                SubtitlesEnabled = _transcription != null,
+                SubtitlesStarting = _subtitlesStarting,
+                ModelInstalled = _modelStore.IsInstalled(tier),
+                Model = tier.Id,
+                ModelDisplayName = tier.DisplayName,
+                TranscribeReceive = options.TranscribeReceive,
+                TranscribeTransmit = options.TranscribeTransmit,
+                Recording = _commsRecorder != null,
+                RecordingPath = _commsRecorder?.FilePath,
+                RecordedTransmissions = _commsRecorder?.TransmissionCount ?? 0
+            };
+        }
 
         /// <summary>
         /// Records the connection state the status label is showing and tells any
@@ -297,6 +344,7 @@ namespace RadioRelay.Client
             App = BuildAppSnapshot(),
             Connection = BuildConnectionSnapshot(),
             Audio = BuildAudioSnapshot(),
+            Transcription = BuildTranscriptionSnapshot(),
             Radios = BuildRadioSnapshots()
         });
 
@@ -475,6 +523,8 @@ namespace RadioRelay.Client
         });
 
         public AppSnapshot GetApp() => RunOnUi(BuildAppSnapshot);
+
+        public TranscriptionSnapshot GetTranscription() => RunOnUi(BuildTranscriptionSnapshot);
 
         public AppSnapshot ApplyAppUpdate(AppUpdate update) => RunOnUi(() =>
         {

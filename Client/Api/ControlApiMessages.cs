@@ -70,8 +70,10 @@ namespace RadioRelay.Client.Api
         public const string Presence = "presence";
         public const string Connection = "connection";
         public const string Log = "log";
+        public const string Transcription = "transcription";
 
-        public static readonly string[] All = { Radios, Activity, Presence, Connection, Log };
+        public static readonly string[] All =
+            { Radios, Activity, Presence, Connection, Log, Transcription };
 
         public static bool IsKnown(string channel) =>
             Array.Exists(All, candidate => candidate.Equals(channel, StringComparison.OrdinalIgnoreCase));

@@ -27,7 +27,32 @@
          to remove high-severity transitive vulnerability findings. -->
     <PackageReference Include="System.Net.Http" Version="4.3.4" />
     <PackageReference Include="System.Text.RegularExpressions" Version="4.3.1" />
+    <!-- Local speech-to-text. The runtime package ships native whisper.cpp builds; its
+         assets are excluded so publish stays a single bare exe, and the win-x64 DLLs are
+         embedded by the target below instead. GeneratePathProperty still resolves the
+         restored package folder even with ExcludeAssets="all". -->
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1"
+                     GeneratePathProperty="true" ExcludeAssets="all" />
   </ItemGroup>
+
+  <!-- Whisper.net's native loader requires a real runtimes\win-x64 directory on disk and
+       never probes the single-file extraction folder, so IncludeNativeLibrariesForSelfExtract
+       alone does not work: it succeeds in Debug and fails only in the published exe.
+       Embedding the DLLs here lets WhisperNativeRuntime lay them out where the loader
+       looks, which keeps build-release.cmd and the one-file download unchanged. -->
+  <Target Name="EmbedWhisperNatives" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <!-- Declared as its own item first: %(Filename) only batches against an already
+           declared item, so an inline LogicalName would collide across all four DLLs. -->
+      <WhisperNative Include="$(PkgWhisper_net_Runtime)\build\win-x64\*.dll" />
+      <EmbeddedResource Include="@(WhisperNative)">
+        <LogicalName>RadioRelay.Whisper.%(Filename)%(Extension)</LogicalName>
+      </EmbeddedResource>
+    </ItemGroup>
+    <Error Condition="'@(WhisperNative)' == ''"
+           Text="Whisper native libraries were not found under $(PkgWhisper_net_Runtime)\build\win-x64. Run dotnet restore." />
+  </Target>
 
   <ItemGroup>
     <ProjectReference Include="..\Shared\RadioRelay.Shared.csproj" />
